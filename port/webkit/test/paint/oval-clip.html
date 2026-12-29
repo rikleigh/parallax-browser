@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Oval clips</title>
+<!-- Pictures clipped to ovals (not circles): Skia's elliptical clip shader
+     (GrFragmentProcessor::Ellipse), whose 1.1755e-38 the console's strtof
+     reads as out of range; without apps/common/ps5strtof.c the browser
+     crashes here (SIGILL). Pass: six ovals are shown, and the title says so. -->
+<style>
+  body { background: #123; color: #eee; font: 24px sans-serif; margin: 30px; }
+  .oval { display: inline-block; width: 420px; height: 220px; border-radius: 50%; overflow: hidden; margin: 10px; }
+  .oval img { width: 420px; height: 220px; display: block; }
+</style></head><body>
+<h1>Six ovals</h1>
+<div class="oval"><img></div><div class="oval"><img></div><div class="oval"><img></div><br>
+<canvas width="420" height="220"></canvas> <canvas width="420" height="220"></canvas> <canvas width="420" height="220"></canvas>
+<script>
+const source = document.createElement("canvas");
+source.width = 420; source.height = 220;
+const s = source.getContext("2d");
+for (let x = 0; x < 420; x += 20) { s.fillStyle = `hsl(${x} 80% 55%)`; s.fillRect(x, 0, 20, 220); }
+for (const img of document.images) img.src = source.toDataURL();
+document.querySelectorAll("body > canvas").forEach((c, i) => {
+  const g = c.getContext("2d");
+  g.beginPath(); g.ellipse(210, 110, 200 - i * 20, 100 - i * 10, 0, 0, 2 * Math.PI); g.clip();
+  g.drawImage(source, 0, 0);
+});
+setTimeout(() => { document.title = "Oval clips: PASS"; }, 2000);
+</script></body></html>

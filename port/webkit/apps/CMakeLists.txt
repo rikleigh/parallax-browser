@@ -167,7 +167,12 @@ target_sources(ps5browser PRIVATE ${PS5_APPS_DIR}/common/ps5clock.c)
 set_source_files_properties(${PS5_APPS_DIR}/common/ps5mem.c PROPERTIES COMPILE_OPTIONS "-mavx2;-fno-builtin;-O2")
 target_sources(ps5browser PRIVATE ${PS5_APPS_DIR}/common/ps5mem.c)
 target_sources(ps5wk-child PRIVATE ${PS5_APPS_DIR}/common/ps5mem.c)
-target_link_options(ps5browser PRIVATE -Wl,--wrap=clock_gettime ${PS5_LOCK_WRAPS})
+# ps5strtof: strtof is right near the smallest float (Skia's oval clip shader
+# ends the process otherwise).
+target_sources(ps5browser PRIVATE ${PS5_APPS_DIR}/common/ps5strtof.c)
+target_sources(ps5wk-child PRIVATE ${PS5_APPS_DIR}/common/ps5strtof.c)
+target_link_options(ps5wk-child PRIVATE -Wl,--wrap=strtof)
+target_link_options(ps5browser PRIVATE -Wl,--wrap=clock_gettime -Wl,--wrap=strtof ${PS5_LOCK_WRAPS})
 target_link_libraries(ps5browser PRIVATE WebKit ${PS5_OBJECTS_ARCHIVE} ${PS5_DEPS_LINK} GLib::Gio)
 add_dependencies(ps5browser ps5wk-objects)
 add_dependencies(ps5browser WebKit)
