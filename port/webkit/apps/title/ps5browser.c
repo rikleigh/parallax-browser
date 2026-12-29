@@ -4348,6 +4348,13 @@ int main(int argc, char** argv)
         unsigned missing = ps5wk_title_check_imports(names, sizeof names, &total);
         spike_log("imports: %u of %u NULL%s%s", missing, total, missing ? ": " : "", names);
     }
+#ifdef PS5WK_DEBUG_BUILD
+    { /* common/ps5strtof.c: Skia ends the title if its shaders' constant doesn't parse. */
+        errno = 0;
+        const float smallest = strtof("1.1755e-38", NULL);
+        SPIKE_RESULT("strtof", smallest > 1.1754e-38f && !errno ? "PASS" : "FAIL", "1.1755e-38 -> %a, errno %d", smallest, errno);
+    }
+#endif
     probeSockets();
     if (ps5wk_title_vdec_install)
         ps5wk_title_vdec_install();
