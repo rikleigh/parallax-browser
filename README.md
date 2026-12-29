@@ -132,6 +132,9 @@ stop.
 - A PS5 on a jailbreakable firmware, with kstuff and etaHEN, elfldr on port
   9021 and ftpsrv on port 2121. Development used firmware 13.60. The
   jailbreak is tethered, so run it again after every reboot.
+- The browser's helpers start on firmware up to 14.42, but only 13.60 is
+  tested here. Hardware video decoding works on 13.60 and, by a user's
+  report, 14.42; other firmware decodes in software. View in VR needs 13.60.
 - A way to register homebrew titles from `/data/homebrew`, such as etaHEN
   or ShadowMount+. The title ID is `PPSA99207`.
 - For View in VR, a PS VR2, paired and set up in the system settings.
@@ -257,7 +260,7 @@ Mac with Apple silicon. The steps are:
        git -C "ref/$1" fetch -q --depth 1 "$2" "$3" &&
        git -C "ref/$1" checkout -q FETCH_HEAD
    }
-   refclone ps5-payload-sdk https://github.com/ps5-payload-dev/sdk a7685ce8e97ce1f8a4f38253a41d54241c9124f1
+   refclone ps5-payload-sdk https://github.com/ps5-payload-dev/sdk dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
    refclone PS5VR https://github.com/kavera001-dev/PS5VR 110f9a795eec413d174571f65ce2fe4233c49424
    refclone pacbrew-repo https://github.com/ps5-payload-dev/pacbrew-repo 722187f0ee246c0d7d57401c8a97de1c7f4e2ff0
    refclone WebKit https://github.com/WebKit/WebKit 15486a017817cad93f25fdffeb013278866970fc

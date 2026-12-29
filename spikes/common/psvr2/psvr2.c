@@ -2,6 +2,7 @@
  * (GPL-3.0-or-later); structure offsets and call sequences are PS5VR's
  * findings on firmware 13.60. */
 #include "psvr2.h"
+#include "../ps5fw.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -100,9 +101,11 @@ typedef struct { const char *name; uint32_t offset; } export_sig_t;
 typedef struct { uint32_t va; const char *text; } export_anchor_t;
 #include "exports/vr_exports_1360.h"
 /* More firmware: add exports/vr_exports_<fw>.h (tools/gen_export_table.py)
- * and a row in kTables below. Tables are tried until an anchor matches. */
+ * and a row in kTables below. A table is used only on its own firmware
+ * (ps5fw.h: an anchor can match on another), and if its anchor matches. */
 
 typedef struct {
+    unsigned fw; /* ps5fw_version() */
     const export_sig_t *hmd2;
     size_t hmd2_n;
     const export_anchor_t *hmd2_anchor;
@@ -112,7 +115,7 @@ typedef struct {
 } fw_table_t;
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 static const fw_table_t kTables[] = {
-    {klibSceHmd2Exports, COUNT(klibSceHmd2Exports), &klibSceHmd2Anchor, klibSceVrTracker2Exports,
+    {0x1360, klibSceHmd2Exports, COUNT(klibSceHmd2Exports), &klibSceHmd2Anchor, klibSceVrTracker2Exports,
      COUNT(klibSceVrTracker2Exports), &klibSceVrTracker2Anchor},
 };
 
@@ -178,13 +181,16 @@ static int resolve(int h, const char *file, slot_t *slots, size_t n, int tracker
         if (sceKernelDlsym(h, slots[i].name, slots[i].slot) == 0 && *slots[i].slot)
             continue;
         if (!table) {
+            const unsigned fw = ps5fw_version();
             for (size_t t = 0; t < COUNT(kTables) && !base; t++) {
+                if (kTables[t].fw != fw)
+                    continue;
                 base = module_base(h, file, tracker ? kTables[t].tracker_anchor
                                                     : kTables[t].hmd2_anchor);
                 if (base)
                     table = &kTables[t];
             }
-            logf_("psvr2: %s by export offsets, base %p%s", file, (void *)base,
+            logf_("psvr2: %s by export offsets, firmware %x.%02x, base %p%s", file, fw >> 8, fw & 0xff, (void *)base,
                   base ? "" : " (no table matches this firmware)");
             if (!table)
                 return -1;

@@ -225,13 +225,14 @@ prospero-strip -o "$app/ps5wk-relaunch.elf" "$HERE/../relaunch/ps5wk-relaunch.el
 # The torrent daemon (apps/torrent, TORRENT-PLAN.md): the title sends it to
 # elfldr when there are torrents (torrents.c), and it outlives the title.
 # Built by port/webkit/build.sh torrent (libtorrent: port/deps/build.sh
-# torrent), again here when its sources are newer than the ELF.
+# torrent), again here when its sources or the SDK's crt1.o (the firmware list) are
+# newer than the ELF.
 # Without libtorrent in the sysroot the title goes without it (torrents.c
 # says "not in this build"); with it, a daemon that doesn't build stops this.
 TORRENT_ELF="$WK/build-torrent/parallax-torrent.elf"
 if [[ ! -f ${WPE_SYSROOT:-$ROOT/toolchain/wpe-sysroot}/lib/libtorrent-rasterbar.a ]]; then
     TORRENT_ELF=""
-elif [[ ! -f $TORRENT_ELF ]] || [[ -n $(find "$PORT/apps/torrent" -newer "$TORRENT_ELF" -type f) ]]; then
+elif [[ ! -f $TORRENT_ELF || $SYS/lib/crt1.o -nt $TORRENT_ELF ]] || [[ -n $(find "$PORT/apps/torrent" -newer "$TORRENT_ELF" -type f) ]]; then
     "$PORT/build.sh" torrent >/dev/null
 fi
 if [[ -n $TORRENT_ELF ]]; then

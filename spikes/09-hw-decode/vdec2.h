@@ -9,7 +9,7 @@
  * The SDK has no stubs for it, so it is loaded at run time: sysmodule 0xCF,
  * then each function by name (sceKernelDlsym), falling back to per-firmware
  * export offsets (exports/videodec2_exports_<fw>.h, tools/gen_export_table.py)
- * guarded by an anchor string, the way spikes/common/psvr2 binds Hmd2.
+ * for the firmware it runs on, guarded by an anchor string, the way spikes/common/psvr2 binds Hmd2.
  *
  * ABI (struct layouts, call sequence, memory types): PS5VR's
  * app/engine/media/include/sce/sce_videodec2.h and eng_vdec_native.c

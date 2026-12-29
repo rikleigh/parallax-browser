@@ -181,3 +181,9 @@ add_executable(ps5wk-lockbench ${PS5_PORT_DIR}/test/lockbench/lockbench.c ${PS5_
 target_link_options(ps5wk-lockbench PRIVATE -Wl,--wrap=mmap -Wl,--wrap=munmap ${PS5_LOCK_WRAPS} ${PS5_MALLOC_WRAPS})
 target_link_libraries(ps5wk-lockbench PRIVATE ${PS5_OBJECTS_ARCHIVE} ${PS5_DEPS_LINK})
 add_dependencies(ps5wk-lockbench ps5wk-objects)
+
+# The SDK's crt1.o has the firmware list (a payload quits before main on one it
+# doesn't know). The compiler driver adds it, so ninja doesn't see it: without
+# this, an SDK update leaves the old one in the executables.
+set_property(TARGET ps5wk-child ps5wk-shot ps5browser ps5wk-lockbench APPEND PROPERTY
+    LINK_DEPENDS ${PS5_PORT_DIR}/../../toolchain/ps5-payload-sdk/target/lib/crt1.o)

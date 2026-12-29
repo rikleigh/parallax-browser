@@ -12,8 +12,8 @@
  * question Spike 3 answers.
  *
  * Firmware: functions the libraries do not export by name are reached at
- * per-firmware offsets (exports/vr_exports_<fw>.h), each guarded by an anchor
- * string, so a wrong table fails safely instead of calling into the void.
+ * per-firmware offsets (exports/vr_exports_<fw>.h), used only on that
+ * firmware and guarded by an anchor string, so a wrong table fails safely instead of calling into the void.
  */
 #pragma once
 

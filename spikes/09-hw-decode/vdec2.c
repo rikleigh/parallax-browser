@@ -1,6 +1,7 @@
 /* vdec2 - see vdec2.h. Derived from PS5VR's eng_vdec_native.c and
  * sce_videodec2.h (GPL-3.0-or-later). */
 #include "vdec2.h"
+#include "../common/ps5fw.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -131,7 +132,21 @@ __attribute__((format(printf, 1, 2))) static void logf_(const char *fmt, ...)
 typedef struct { const char *name; uint32_t offset; } export_sig_t;
 typedef struct { uint32_t va; const char *text; } export_anchor_t;
 #include "exports/videodec2_exports_1360.h"
+#include "exports/videodec2_exports_1442.h"
 #define COUNT(a) (sizeof(a) / sizeof *(a))
+
+/* One table per firmware (ps5fw.h); any other firmware gets none, and the
+ * browser decodes in software. */
+static const struct {
+    unsigned fw;
+    const export_sig_t *sigs;
+    size_t n;
+    const export_anchor_t *anchor;
+} kTables[] = {
+    {0x1360, klibSceVideodec2Exports, COUNT(klibSceVideodec2Exports), &klibSceVideodec2Anchor},
+    {0x1442, klibSceVideodec2Exports_1442, COUNT(klibSceVideodec2Exports_1442),
+     &klibSceVideodec2Anchor_1442},
+};
 
 typedef struct {
     uint64_t size;
@@ -186,28 +201,33 @@ int vdec2_load(void)
         which = i;
     }
     int by_name = 0, by_offset = 0, missing = 0;
-    uintptr_t base = 0;
+    const unsigned fw = ps5fw_version();
+    size_t t = 0;
+    while (t < COUNT(kTables) && kTables[t].fw != fw)
+        t++;
+    const int have_table = t < COUNT(kTables);
+    const uintptr_t base = h >= 0 && have_table ? module_base_if_anchor(h, kTables[t].anchor) : 0;
     for (size_t i = 0; i < COUNT(kSlots); i++) {
         *kSlots[i].slot = NULL;
         if (h >= 0 && sceKernelDlsym(h, kSlots[i].name, kSlots[i].slot) == 0 && *kSlots[i].slot) {
             by_name++;
             continue;
         }
-        if (!base && h >= 0)
-            base = module_base_if_anchor(h, &klibSceVideodec2Anchor);
-        for (size_t j = 0; base && j < COUNT(klibSceVideodec2Exports); j++)
-            if (!strcmp(klibSceVideodec2Exports[j].name, kSlots[i].name))
-                *kSlots[i].slot = (void *)(base + klibSceVideodec2Exports[j].offset);
+        for (size_t j = 0; base && j < kTables[t].n; j++)
+            if (!strcmp(kTables[t].sigs[j].name, kSlots[i].name))
+                *kSlots[i].slot = (void *)(base + kTables[t].sigs[j].offset);
         if (*kSlots[i].slot)
             by_offset++;
         else
             missing++;
     }
     snprintf(s_report, sizeof s_report,
-             "sysmodule 0x%x -> 0x%08x; load %s -> 0x%x; %d bound by name, %d by 13.60 offsets "
-             "(anchor %s), %d missing",
-             SYSMODULE_VIDEODEC2, (unsigned)sm, paths[which], (unsigned)h, by_name, by_offset,
-             base ? "matched" : "not used/no match", missing);
+             "sysmodule 0x%x -> 0x%08x; load %s -> 0x%x; firmware %x.%02x; %d bound by name, "
+             "%d by offsets (%s), %d missing",
+             SYSMODULE_VIDEODEC2, (unsigned)sm, paths[which], (unsigned)h, fw >> 8, fw & 0xff,
+             by_name, by_offset,
+             base ? "anchor matched" : have_table ? "anchor does not match" : "no table for this firmware",
+             missing);
     if (missing)
         return h < 0 ? h : -1;
     s_loaded = 1;
