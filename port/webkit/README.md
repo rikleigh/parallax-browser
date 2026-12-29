@@ -2618,7 +2618,8 @@ planned below, with these details:
   WebProcess side and the slot bookkeeping run in payload-only tests).
 - **Firmware** (2026-12-29, GitHub issue 9): the export offsets are chosen
   by the console's firmware (`spikes/common/ps5fw.h`), with a table for 13.60
-  and one for 14.42 (reported, not checked here); any other firmware decodes
+  and one for 14.42 (reported, not checked here), used on all of 14.x on the
+  assumption that its library is the same; any other firmware decodes
   in software. The anchor string alone let 14.42 use 13.60's offsets, a
   SIGILL. View in VR's tables (`psvr2.c`) are chosen the same way: 13.60 only.
 - The WebProcess asks the title at start (QUERY role) and raises

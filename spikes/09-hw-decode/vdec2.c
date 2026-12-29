@@ -135,16 +135,18 @@ typedef struct { uint32_t va; const char *text; } export_anchor_t;
 #include "exports/videodec2_exports_1442.h"
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 
-/* One table per firmware (ps5fw.h); any other firmware gets none, and the
- * browser decodes in software. */
+/* Chosen by firmware (ps5fw.h); any other gets none, and the browser decodes
+ * in software. All of 14.x uses the table reported for 14.42, an assumption:
+ * a SIGILL in the decoder on another 14.x means it needs its own row (first,
+ * as the first match is used). */
 static const struct {
-    unsigned fw;
+    unsigned fw_min, fw_max;
     const export_sig_t *sigs;
     size_t n;
     const export_anchor_t *anchor;
 } kTables[] = {
-    {0x1360, klibSceVideodec2Exports, COUNT(klibSceVideodec2Exports), &klibSceVideodec2Anchor},
-    {0x1442, klibSceVideodec2Exports_1442, COUNT(klibSceVideodec2Exports_1442),
+    {0x1360, 0x1360, klibSceVideodec2Exports, COUNT(klibSceVideodec2Exports), &klibSceVideodec2Anchor},
+    {0x1400, 0x1499, klibSceVideodec2Exports_1442, COUNT(klibSceVideodec2Exports_1442),
      &klibSceVideodec2Anchor_1442},
 };
 
@@ -203,7 +205,7 @@ int vdec2_load(void)
     int by_name = 0, by_offset = 0, missing = 0;
     const unsigned fw = ps5fw_version();
     size_t t = 0;
-    while (t < COUNT(kTables) && kTables[t].fw != fw)
+    while (t < COUNT(kTables) && (fw < kTables[t].fw_min || fw > kTables[t].fw_max))
         t++;
     const int have_table = t < COUNT(kTables);
     const uintptr_t base = h >= 0 && have_table ? module_base_if_anchor(h, kTables[t].anchor) : 0;
