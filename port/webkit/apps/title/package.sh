@@ -94,6 +94,12 @@ prospero-clang -std=gnu11 -O2 -Wall "${TF[@]}" -c "$HERE/titlevdecimports.c" -o 
 prospero-clang -std=gnu11 -O2 -fPIC -c "$HERE/videodec2-stub.c" -o "$W/tool/videodec2-stub.o"
 "$LLD" --shared -soname libSceVideodec2.sprx -o "$W/tool/libSceVideodec2.so" "$W/tool/videodec2-stub.o"
 prospero-clang -std=gnu11 -O2 -Wall "${TF[@]}" -I"$ROOT/spikes" -I"$PORT/wpe-ps5" -c "$HERE/titlevdec.c" -o "$W/obj/titlevdec.o"
+# View in VR's functions (Hmd2, VrTracker2) the same way.
+prospero-clang -std=gnu11 -O2 -Wall "${TF[@]}" -c "$HERE/titlevrimports.c" -o "$W/obj/titlevrimports.o"
+prospero-clang -std=gnu11 -O2 -fPIC -DVR_STUB_HMD2 -c "$HERE/vr-stub.c" -o "$W/tool/hmd2-stub.o"
+prospero-clang -std=gnu11 -O2 -fPIC -c "$HERE/vr-stub.c" -o "$W/tool/vrtracker2-stub.o"
+"$LLD" --shared -soname libSceHmd2.sprx -o "$W/tool/libSceHmd2.so" "$W/tool/hmd2-stub.o"
+"$LLD" --shared -soname libSceVrTracker2.sprx -o "$W/tool/libSceVrTracker2.so" "$W/tool/vrtracker2-stub.o"
 # libc.a without syscalls.o (raw syscalls: illegal in a title, and they
 # override libkernel's exports); titlesys.c defines what libkernel lacks.
 prospero-clang -std=gnu11 -O2 -Wall "${TF[@]}" -c "$HERE/titlesys.c" -o "$W/obj/titlesys.o"
@@ -161,6 +167,7 @@ title_link() {
         "$LIBCXX/lib/libc++.a" "$LIBCXX/lib/libc++abi.a" "$LIBCXX/lib/libunwind.a" \
         "$AGC" "$AGCDRIVER" \
         "$SYS/lib/libScePad.so" "$SYS/lib/libSceUserService.so" "$SYS/lib/libSceImeDialog.so" "$W/tool/libSceCommonDialog.so" "$W/tool/libSceVideodec2.so" \
+        "$W/tool/libSceHmd2.so" "$W/tool/libSceVrTracker2.so" \
         --as-needed "${sdk_stubs[@]}" --start-group "$W/libc-title.a" --end-group \
         2> "$W/link.log" || {
             { grep -oE 'undefined symbol: .*' "$W/link.log" | sort -u | head -60; } || true
@@ -200,6 +207,7 @@ title_link "${defsyms[@]}" "$W/importcheck.o"
 # 4. Convert, fake-sign, assemble the folder title.
 "$TOOL" link --in "$W/llvm-pie.elf" --out "$W/eboot.elf" --stub-dir "$SYS/lib" \
     --stub "$AGC" --stub "$AGCDRIVER" --stub "$W/tool/libSceCommonDialog.so" --stub "$W/tool/libSceVideodec2.so" \
+    --stub "$W/tool/libSceHmd2.so" --stub "$W/tool/libSceVrTracker2.so" \
     --module-sdk 0x02000009 --companion-sdk 0x08050001 --file-name eboot.elf
 app="$OUT/$TITLE"; rm -rf -- "$app"; mkdir -p "$app/sce_sys" "$app/sce_module"
 "$TOOL" self --sign --in "$W/eboot.elf" --out "$app/eboot.bin" --magic 0x1D3D154F

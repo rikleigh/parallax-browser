@@ -135,7 +135,8 @@ stop.
 - The browser's helpers start on firmware up to 14.42, but only 13.60 is
   tested here. Hardware video decoding should work on all of
   them; if videos crash the browser, turn it off in Settings and report the
-  firmware. View in VR needs 13.60.
+  firmware. View in VR is on for all of them too,
+  tested only on 13.60.
 - A way to register homebrew titles from `/data/homebrew`, such as etaHEN
   or ShadowMount+. The title ID is `PPSA99207`.
 - For View in VR, a PS VR2, paired and set up in the system settings.

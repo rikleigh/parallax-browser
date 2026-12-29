@@ -2624,8 +2624,10 @@ planned below, with these details:
   SIGILL there. On the console (13.60) all 10 were bound by import, at the
   addresses of the old table; VP9 to 2160p60, H.264 and 4320x2160 HEVC in VR
   played with no decoder error. The log's `[vdec] backend` line has the
-  counts. View in VR (`psvr2.c`) still uses offsets, on 13.60 only
-  (`spikes/common/ps5fw.h`).
+  counts. View in VR's Hmd2 and VrTracker2 functions are bound the
+  same way (`titlevrimports.c`), on any firmware; the structures `psvr2.c`
+  passes them are 13.60's, not checked on others. Offsets are left only for
+  the spikes and `psvr2_exit_app`, on 13.60 only (`spikes/common/ps5fw.h`).
 - The WebProcess asks the title at start (QUERY role) and raises
   `WEBKIT_GST_VIDEO_DECODING_LIMIT` to 7680x4320@60 when it decodes in
   hardware: YouTube offers VP9 up to 2160p60, and `hvc1`/`hev1` are

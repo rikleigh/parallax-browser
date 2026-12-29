@@ -172,41 +172,53 @@ static uintptr_t module_base(int h, const char *file, const export_anchor_t *anc
     return 0;
 }
 
+/* The function as the title's own import (the browser's titlevrimports.c),
+ * bound by the system's loader once the module is loaded; absent in the
+ * spikes. With it, export offsets are never used, only compared in the log. */
+void *psvr2_import(const char *name) __attribute__((weak));
+
 static int resolve(int h, const char *file, slot_t *slots, size_t n, int tracker)
 {
-    int ok = 1;
+    int by_import = 0, agree = 0, by_name = 0, by_offset = 0, missing = 0;
+    const unsigned fw = ps5fw_version();
     uintptr_t base = 0;
     const fw_table_t *table = NULL;
-    for (size_t i = 0; i < n; i++) {
-        if (sceKernelDlsym(h, slots[i].name, slots[i].slot) == 0 && *slots[i].slot)
+    for (size_t t = 0; t < COUNT(kTables) && !base; t++) {
+        if (kTables[t].fw != fw)
             continue;
-        if (!table) {
-            const unsigned fw = ps5fw_version();
-            for (size_t t = 0; t < COUNT(kTables) && !base; t++) {
-                if (kTables[t].fw != fw)
-                    continue;
-                base = module_base(h, file, tracker ? kTables[t].tracker_anchor
-                                                    : kTables[t].hmd2_anchor);
-                if (base)
-                    table = &kTables[t];
-            }
-            logf_("psvr2: %s by export offsets, firmware %x.%02x, base %p%s", file, fw >> 8, fw & 0xff, (void *)base,
-                  base ? "" : " (no table matches this firmware)");
-            if (!table)
-                return -1;
-        }
-        const export_sig_t *sig = tracker ? table->tracker : table->hmd2;
-        const size_t sig_n = tracker ? table->tracker_n : table->hmd2_n;
-        *slots[i].slot = NULL;
+        base = module_base(h, file, tracker ? kTables[t].tracker_anchor : kTables[t].hmd2_anchor);
+        if (base)
+            table = &kTables[t];
+    }
+    const export_sig_t *sig = !table ? NULL : tracker ? table->tracker : table->hmd2;
+    const size_t sig_n = !table ? 0 : tracker ? table->tracker_n : table->hmd2_n;
+    for (size_t i = 0; i < n; i++) {
+        void *offset = NULL;
         for (size_t j = 0; j < sig_n; j++)
             if (!strcmp(sig[j].name, slots[i].name))
-                *slots[i].slot = (void *)(base + sig[j].offset);
-        if (!*slots[i].slot) {
+                offset = (void *)(base + sig[j].offset);
+        *slots[i].slot = psvr2_import ? psvr2_import(slots[i].name) : NULL;
+        if (*slots[i].slot) {
+            by_import++;
+            agree += *slots[i].slot == offset;
+            continue;
+        }
+        if (sceKernelDlsym(h, slots[i].name, slots[i].slot) == 0 && *slots[i].slot) {
+            by_name++;
+            continue;
+        }
+        *slots[i].slot = psvr2_import ? NULL : offset;
+        if (*slots[i].slot) {
+            by_offset++;
+        } else {
             logf_("psvr2: missing %s", slots[i].name);
-            ok = 0;
+            missing++;
         }
     }
-    return ok ? 0 : -1;
+    logf_("psvr2: %s, firmware %x.%02x: %d bound by import (%d as in the offset table), %d by name, "
+          "%d by offsets, %d missing",
+          file, fw >> 8, fw & 0xff, by_import, agree, by_name, by_offset, missing);
+    return missing ? -1 : 0;
 }
 
 void *psvr2_direct_alloc(uint64_t size, uint64_t align)
@@ -704,7 +716,9 @@ int psvr2_exit_app(void)
     int (*exit_app)(void) = NULL;
     if (h >= 0 && (sceKernelDlsym(h, "sceShellCoreUtilExitApp", (void **)&exit_app) != 0 ||
                    !exit_app)) {
-        const uintptr_t base = module_base(h, file, &klibSceSystemServiceAnchor);
+        /* 13.60 only: elsewhere the caller leaves another way (title_exit.c). */
+        const uintptr_t base =
+            ps5fw_version() == 0x1360 ? module_base(h, file, &klibSceSystemServiceAnchor) : 0;
         exit_app = base ? (int (*)(void))(base + klibSceSystemServiceExports[0].offset) : NULL;
     }
     logf_("psvr2: %s -> 0x%x, sceShellCoreUtilExitApp %p", file, h, (void *)exit_app);
