@@ -3495,9 +3495,18 @@ MB, all rc 0). Two problems:
   a size, to test that path. Checked log-only: `vrtest_180_TB` (now
   2048x4096, level 5.1) plays in software at 30 frames/s and the eye buffers
   show 180 TB correctly; `vrtest_360_TB` with `vdec-refuse 3840x3840` falls
-  back to software and plays; self-test PASS both times. Next: rewriting
-  the SPS level (general_level_idc) to 6.1 for such streams could keep them
-  on the hardware decoder.
+  back to software and plays; self-test PASS both times. **Since
+  2026-12-29** such streams stay on the hardware: `ps5vdecproxy` raises
+  general_level_idc in the VPS and SPS it sends to 6.1 (`hevclevel.h`) and
+  no longer refuses them. On 13.60: 5120x1440 level 5.2 at 120 fps (DeoVR;
+  0.4 frames/s in software) 120 decoded a second, 2048x4096 and 10-bit
+  2880x2880 level 5.1 at 30, 0 errors.
+- **Faster than the decoder (2026-12-29):** HEVC above 90 fps and 1.2
+  Gpixel/s (7680x2160 at 120) decoded 77 to 111 a second and fell behind.
+  `ps5vdecproxy` now leaves out the pictures nothing refers to: every second
+  one there, so an even 60 a second. Pipeline depth 4 for these sizes was
+  tried and taken out: about 50 MB more flexible memory, and a second
+  video's picture buffers then failed to map (sound, black picture).
 
 **No headset (2026-11-02, fixed 2026-11-03).** The owner pressed the
 touchpad by accident with the PS VR2 unplugged, twice (tv26, tv33): View in

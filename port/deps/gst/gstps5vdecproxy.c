@@ -57,6 +57,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "hevclevel.h"
 #include "PS5VideoProtocol.h"
 
 /* Frames in flight before handle_frame waits for a picture. More than the
@@ -191,10 +192,12 @@ struct _GstPs5VdecProxy {
     guint nal_length_size;   /* 0: byte-stream already */
     GByteArray *param_sets;  /* from codec_data, Annex-B */
     GByteArray *au;          /* scratch */
+    gboolean raise_level;    /* HEVC the hardware takes only at level 6 (hevclevel.h) */
     gboolean drained;
     /* counts */
     guint64 sent, sent_bytes, pictures, released, stale, clipped, other_epoch, late, replies, skipped; /* skipped: AUs not sent, too late */
     gint64 last_shown;  /* when a picture last went to the sink */
+    gboolean halve;     /* faster than the decoder and the screen: disposable AUs not sent */
     guint max_temporal; /* HEVC: the highest temporal layer seen */
     gint64 log_window;
     guint64 log_sent, log_pictures;
@@ -396,15 +399,6 @@ static gboolean caps_supported(GstPs5VdecProxy *self, GstCaps *caps, char *why, 
         g_snprintf(why, why_size, "%dx%d too large", w, h);
         return FALSE;
     }
-    /* Videodec2 (13.60) holds HEVC streams to their own level more tightly
-     * than the spec: a level 5.x stream taller than 2176 lines or wider than
-     * 4096 (2048x4096, 2880x2880; legal 5.1, what encoders write) fails every
-     * decode call (0x811d0111) even in a level 6.1 decoder. Software then. */
-    const char *level = gst_structure_get_string(s, "level");
-    if (codec == PS5WK_VCODEC_HEVC && (h > 2176 || w > 4096) && level && g_ascii_strtod(level, NULL) < 6.0) {
-        g_snprintf(why, why_size, "HEVC level %s at %dx%d (the hardware wants level 6 above 2176 lines)", level, w, h);
-        return FALSE;
-    }
     return TRUE;
 }
 
@@ -568,6 +562,14 @@ static gboolean ps5_set_format(GstVideoDecoder *dec, GstVideoCodecState *state)
         drained ? " (drained the old format first)" : "", ok ? "" : " (playback fails: the title accepted these caps before)");
     if (!ok)
         return FALSE;
+    const char *level = gst_structure_get_string(s, "level");
+    self->raise_level = codec == PS5WK_VCODEC_HEVC && (h > 2176 || w > 4096) && !(level && g_ascii_strtod(level, NULL) >= 6.0);
+    if (self->raise_level)
+        g_printerr("[ps5vdecproxy] %p: HEVC level %s at %dx%d: sent to the decoder as level 6.1\n", (void *)self, level ? level : "?", w, h);
+    double fps = GST_VIDEO_INFO_FPS_D(&state->info) > 0 ? (double)GST_VIDEO_INFO_FPS_N(&state->info) / GST_VIDEO_INFO_FPS_D(&state->info) : 0;
+    self->halve = codec == PS5WK_VCODEC_HEVC && fps > 90 && fps < 1000 && (double)w * h * fps > 1.2e9; /* 5120x1440 at 120 (0.9e9) keeps up */
+    if (self->halve)
+        g_printerr("[ps5vdecproxy] %p: %dx%d at %.0f fps is more than the decoder can do: pictures nothing refers to are skipped\n", (void *)self, w, h, fps);
     self->codec = codec;
     self->depth = depth;
     self->width = w;
@@ -614,7 +616,7 @@ static void maybe_log(GstPs5VdecProxy *self)
     double s = (now - self->log_window) / 1e6;
     if (self->sent != self->log_sent)
         g_printerr("[ps5vdecproxy] %p: %.1f AUs/s sent (%.1f Mbit/s), %.1f pictures/s; waited %.0f ms for the title; "
-                   "%" G_GUINT64_FORMAT " released, %" G_GUINT64_FORMAT " stale, %" G_GUINT64_FORMAT " clipped, %" G_GUINT64_FORMAT " late, %" G_GUINT64_FORMAT " of older epochs, %d given back unrendered, %" G_GUINT64_FORMAT " AUs skipped as late so far\n",
+                   "%" G_GUINT64_FORMAT " released, %" G_GUINT64_FORMAT " stale, %" G_GUINT64_FORMAT " clipped, %" G_GUINT64_FORMAT " late, %" G_GUINT64_FORMAT " of older epochs, %d given back unrendered, %" G_GUINT64_FORMAT " AUs skipped so far\n",
             (void *)self, (self->sent - self->log_sent) / s, self->sent_bytes * 8 / 1e6 / s,
             (self->pictures - self->log_pictures) / s, self->log_wait_ms, self->released, self->stale, self->clipped, self->late,
             self->other_epoch, g_atomic_int_get(&self->conn->unrendered), self->skipped);
@@ -736,7 +738,7 @@ static GstFlowReturn read_replies(GstPs5VdecProxy *self, int timeout_ms)
 
 /* The AU for the title: Annex-B (packetized input converted), parameter
  * sets from codec_data before keyframes. */
-static const guint8 *build_au(GstPs5VdecProxy *self, const guint8 *data, gsize size, gboolean keyframe, gsize *out_size)
+static const guint8 *build_annexb(GstPs5VdecProxy *self, const guint8 *data, gsize size, gboolean keyframe, gsize *out_size)
 {
     if (self->codec == PS5WK_VCODEC_VP9 || !self->nal_length_size) {
         *out_size = size;
@@ -784,6 +786,19 @@ static const guint8 *build_au(GstPs5VdecProxy *self, const guint8 *data, gsize s
     return au->data;
 }
 
+static const guint8 *build_au(GstPs5VdecProxy *self, const guint8 *data, gsize size, gboolean keyframe, gsize *out_size)
+{
+    const guint8 *au = build_annexb(self, data, size, keyframe, out_size);
+    if (!self->raise_level)
+        return au;
+    if (au == data) { /* byte-stream input: not ours to change */
+        g_byte_array_set_size(self->au, 0);
+        g_byte_array_append(self->au, data, size);
+    }
+    hevc_au_raise_level(self->au->data, self->au->len);
+    return self->au->data;
+}
+
 /* An HEVC AU (Annex-B) no other picture needs: a sub-layer non-reference
  * type (TRAIL_N, TSA_N, STSA_N, RADL_N, RASL_N) in the highest temporal
  * layer seen. The first slice tells: all of an AU's slices share the type. */
@@ -819,10 +834,12 @@ static GstFlowReturn ps5_handle_frame(GstVideoDecoder *dec, GstVideoCodecFrame *
     gboolean keyframe = GST_VIDEO_CODEC_FRAME_IS_SYNC_POINT(frame);
     gsize size = 0;
     const guint8 *au = build_au(self, map.data, map.size, keyframe, &size);
-    /* Already too late to show, and nothing refers to it: not decoded. A
-     * stream faster than the decoder (7680x2160 at 120 fps: 87) otherwise
-     * falls behind for good and every picture is dropped as late. */
-    if (au_is_disposable(self, au, size) && !keyframe && gst_video_decoder_get_max_decode_time(dec, frame) < 0) {
+    /* Nothing refers to it, and it is already too late to show, or the
+     * stream is faster than the decoder: not decoded. 7680x2160 at 120 fps
+     * (77 to 111 decoded at depth 4) otherwise falls behind for good and
+     * most pictures are dropped as late; every second one is disposable
+     * there, and 60 a second is all the screen shows. */
+    if (au_is_disposable(self, au, size) && !keyframe && (self->halve || gst_video_decoder_get_max_decode_time(dec, frame) < 0)) {
         gst_buffer_unmap(frame->input_buffer, &map);
         self->skipped++;
         gst_video_decoder_release_frame(dec, frame);
@@ -949,7 +966,7 @@ static gboolean ps5_stop(GstVideoDecoder *dec)
     GstPs5VdecProxy *self = GST_PS5_VDEC_PROXY(dec);
     if (self->sent)
         g_printerr("[ps5vdecproxy] %p: stop after %" G_GUINT64_FORMAT " AUs, %" G_GUINT64_FORMAT " pictures, %" G_GUINT64_FORMAT
-                   " released, %" G_GUINT64_FORMAT " stale, %" G_GUINT64_FORMAT " clipped, %" G_GUINT64_FORMAT " dropped late, %d given back unrendered, %" G_GUINT64_FORMAT " AUs skipped as late\n",
+                   " released, %" G_GUINT64_FORMAT " stale, %" G_GUINT64_FORMAT " clipped, %" G_GUINT64_FORMAT " dropped late, %d given back unrendered, %" G_GUINT64_FORMAT " AUs skipped\n",
             (void *)self, self->sent, self->pictures, self->released, self->stale, self->clipped, self->late,
             g_atomic_int_get(&self->conn->unrendered), self->skipped);
     if (self->input_state)

@@ -2022,15 +2022,8 @@ static uint32_t openHardware(const std::shared_ptr<Decoder>& d, const ps5wk_vide
         measured.directMB = std::max(estimateCost(codec, depth, openWidth, openHeight).directMB, slotBytes / 1048576.0);
     measured.flexibleMB = std::max(0.0, measured.flexibleMB);
     if (reliable) {
-        // The largest HEVC sizes open at pipeline depth 4 only when there is
-        // room, else at 2 (titlevdec.c): remember what depth 2 takes, or the
-        // next open would be refused for depth 4's.
-        Cost remembered = measured;
-        double megapixels = openWidth / 1000.0 * openHeight / 1000.0;
-        if (codec == PS5WK_VCODEC_HEVC && megapixels > 14)
-            remembered.flexibleMB = std::min(remembered.flexibleMB, 50 + 3.55 * megapixels);
         g_mutex_lock(&budgetLock);
-        measuredCosts[costKey(codec, depth, openWidth, openHeight)] = remembered;
+        measuredCosts[costKey(codec, depth, openWidth, openHeight)] = measured;
         g_mutex_unlock(&budgetLock);
     }
     settleBudget(*d, &measured);
