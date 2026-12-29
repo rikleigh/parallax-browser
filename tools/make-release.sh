@@ -136,6 +136,9 @@ Experimental: tested on firmware 13.60 only.
 Requirements
   - A jailbroken PS5 (developed on 13.60) running kstuff and etaHEN, with an
     FTP server. The jailbreak is tethered: run it again after every reboot.
+  - An ELF loader (elfldr) on port 9021: it starts the browser's helpers.
+  - Firmware up to 14.42 (newer needs a new release of the browser). On 14.x,
+    which isn't tested by us yet, elfldr and kstuff must support your version.
   - Something that registers homebrew folders in /data/homebrew, such as
     etaHEN or ShadowMount+.
   - For View in VR: a PS VR2, paired and set up in the system settings.

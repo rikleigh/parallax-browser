@@ -132,6 +132,9 @@ stop.
 - A PS5 on a jailbreakable firmware, with kstuff and etaHEN, elfldr on port
   9021 and ftpsrv on port 2121. Development used firmware 13.60. The
   jailbreak is tethered, so run it again after every reboot.
+- On firmware 14.x, use an elfldr and a kstuff that support your version:
+  elfldr releases up to v0.28 (November 2026) are older than 14.23, 14.40
+  and 14.42 support, and Kstuff Lite 1.11 stops at 13.60.
 - The browser's helpers start on firmware up to 14.42, but only 13.60 is
   tested here. Hardware video decoding should work on all of
   them; if videos crash the browser, turn it off in Settings and report the

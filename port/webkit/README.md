@@ -4390,12 +4390,14 @@ ps5-opengl (EGL 1.4 from its symbol table, GL from `eglGetProcAddress`).
 
 The system loads libScePad and libSceUserService for every title, but not
 libSceImeDialog.sprx: listed as needed in eboot.bin, its imports stayed NULL.
-`apps/title/titleime.c` loads it at start the way Spike 9 loads its decoder:
-`sceSysmoduleLoadModule(0x96)` (the ImeDialog id in 13.60's libSceSysmodule
+**Now** (since 0.2.2; the only way since 2026-12-29) `apps/title/titleime.c`
+calls `sceSysmoduleLoadModule(0x96)` and the loader binds the imports by
+name, on any firmware. **Until then** it loaded it at start the way Spike 9
+loaded its decoder: `sceSysmoduleLoadModule(0x96)` (the ImeDialog id in 13.60's libSceSysmodule
 table, as on the PS4), `sceKernelLoadStartModule` of
 `/<sandbox word>/common/lib/libSceImeDialog.sprx` for the handle, then
 `sceKernelDlsym` (refused, as for every system library so far) and the
-13.60 export offsets in `apps/title/ime_exports_1360.h` (anchor string
+13.60 export offsets (`ime_exports_1360.h`, removed; anchor string
 `checkImeDialogInitParam` checked first). libSceCommonDialog is bound the
 same way and `sceCommonDialogInitialize` returns 0. Log on the console:
 
