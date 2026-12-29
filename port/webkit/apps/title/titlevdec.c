@@ -79,11 +79,21 @@ static void *tv_open(unsigned codec, unsigned profile, unsigned depth, unsigned 
         break;
     }
     (void)profile;
+    /* Beyond about 5760x2880, HEVC needs depth 4 for high frame rates
+     * (7680x2160 at 120 fps; depth 2 gave 87): used when it leaves room.
+     * It takes about 1.6 times depth 2's flexible memory. */
+    double megapixels = width / 1000.0 * height / 1000.0;
+    if (codec == PS5WK_VCODEC_HEVC && megapixels > 14 && flexible_mb() - 1.8 * (35 + 3.55 * megapixels) >= 75)
+        c.pipeline_depth = 4;
     double flex_before = flexible_mb(), direct_before = ps5wk_title_direct_mb();
     vdec2_info_t info;
     const char *stage = "";
     int rc = 0;
     vdec2_t *v = vdec2_open(&c, &info, &stage, &rc);
+    if (!v && codec == PS5WK_VCODEC_HEVC && c.pipeline_depth == 4 && megapixels > 14) {
+        c.pipeline_depth = 2;
+        v = vdec2_open(&c, &info, &stage, &rc);
+    }
     if (!v) {
         snprintf(error, error_size, "%s rc 0x%08x; flexible %.0f MB free", stage, (unsigned)rc, flex_before);
         return NULL;

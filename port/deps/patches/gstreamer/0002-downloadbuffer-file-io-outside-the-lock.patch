@@ -1,0 +1,398 @@
+diff -ru a/plugins/elements/gstdownloadbuffer.c b/plugins/elements/gstdownloadbuffer.c
+--- a/plugins/elements/gstdownloadbuffer.c	2026-10-08 16:20:32
++++ b/plugins/elements/gstdownloadbuffer.c	2026-12-29 12:44:08
+@@ -328,6 +328,7 @@
+   g_mutex_init (&dlbuf->qlock);
+   dlbuf->waiting_add = FALSE;
+   g_cond_init (&dlbuf->item_add);
++  g_cond_init (&dlbuf->io_done);
+ 
+   /* tempfile related */
+   dlbuf->temp_template = NULL;
+@@ -343,6 +344,7 @@
+ 
+   g_mutex_clear (&dlbuf->qlock);
+   g_cond_clear (&dlbuf->item_add);
++  g_cond_clear (&dlbuf->io_done);
+   g_timer_destroy (dlbuf->in_timer);
+   g_timer_destroy (dlbuf->out_timer);
+ 
+@@ -765,6 +767,36 @@
+   return TRUE;
+ }
+ 
++/* PS5: the file's writes and reads run without qlock. Under it, a download
++ * faster than the disk held the lock nearly all the time, and as the lock is
++ * not handed over (ps5locks.c) the demuxer and the buffering queries got it
++ * only after up to a second: the video ran dry. Called with the lock; the
++ * file can't be closed in between (wait_io). */
++static GstSparseFile *
++begin_io (GstDownloadBuffer * dlbuf)
++{
++  GstSparseFile *file = dlbuf->file;
++
++  dlbuf->io_users++;
++  GST_DOWNLOAD_BUFFER_MUTEX_UNLOCK (dlbuf);
++  return file;
++}
++
++static void
++end_io (GstDownloadBuffer * dlbuf)
++{
++  GST_DOWNLOAD_BUFFER_MUTEX_LOCK (dlbuf);
++  if (--dlbuf->io_users == 0)
++    g_cond_broadcast (&dlbuf->io_done);
++}
++
++static void
++wait_io (GstDownloadBuffer * dlbuf)
++{
++  while (dlbuf->io_users)
++    g_cond_wait (&dlbuf->io_done, &dlbuf->qlock);
++}
++
+ /* called with DOWNLOAD_BUFFER_MUTEX */
+ static GstFlowReturn
+ gst_download_buffer_read_buffer (GstDownloadBuffer * dlbuf, guint64 offset,
+@@ -797,22 +829,26 @@
+   dlbuf->read_pos = offset;
+ 
+   do {
+-    res =
+-        gst_sparse_file_read (dlbuf->file, offset, info.data, length,
+-        &remaining, &error);
+-    if (G_UNLIKELY (res == 0)) {
+-      switch (error->code) {
+-        case GST_SPARSE_FILE_IO_ERROR_WOULD_BLOCK:
+-          /* we don't have the requested data in the file, decide what to
+-           * do next. */
+-          ret = gst_download_buffer_wait_for_data (dlbuf, offset, length);
+-          if (ret != GST_FLOW_OK)
+-            goto out_flushing;
+-          break;
+-        default:
+-          goto read_error;
++    res = 0;
++    if (!gst_sparse_file_has_range (dlbuf->file, offset, length, &remaining)) {
++      /* we don't have the requested data in the file, decide what to
++       * do next. */
++      ret = gst_download_buffer_wait_for_data (dlbuf, offset, length);
++      if (ret != GST_FLOW_OK)
++        goto out_flushing;
++    } else {
++      GstSparseFile *file = begin_io (dlbuf);
++
++      res = gst_sparse_file_read_data (file, offset, info.data, length, &error);
++      end_io (dlbuf);
++      if (dlbuf->srcresult == GST_FLOW_FLUSHING) {
++        ret = GST_FLOW_FLUSHING;
++        goto out_flushing;
+       }
+-      g_clear_error (&error);
++      if (G_UNLIKELY (res == 0))
++        goto read_error;
++      /* more may have come meanwhile */
++      gst_sparse_file_has_range (dlbuf->file, offset, length, &remaining);
+     }
+   } while (res == 0);
+ 
+@@ -962,6 +998,7 @@
+     return;
+ 
+   GST_DEBUG_OBJECT (dlbuf, "closing sparse file");
++  wait_io (dlbuf);
+ 
+   gst_sparse_file_free (dlbuf->file);
+   dlbuf->file = NULL;
+@@ -1150,7 +1187,9 @@
+   GstDownloadBuffer *dlbuf;
+   GstMapInfo info;
+   guint64 offset;
+-  gsize res, available;
++  gsize size, available = 0;
++  gboolean written;
++  GstSparseFile *file;
+   GError *error = NULL;
+   GstMessage *msg = NULL;
+ 
+@@ -1189,17 +1228,27 @@
+   GST_DEBUG_OBJECT (dlbuf, "Writing %" G_GSIZE_FORMAT " bytes to %"
+       G_GUINT64_FORMAT, info.size, offset);
+ 
+-  res =
+-      gst_sparse_file_write (dlbuf->file, offset, info.data, info.size,
+-      &available, &error);
+-  if (res == 0)
++  size = info.size;
++  file = begin_io (dlbuf);
++  written = gst_sparse_file_write_data (file, offset, info.data, size, &error);
++  end_io (dlbuf);
++  gst_buffer_unmap (buffer, &info);
++  if (!written)
+     goto write_error;
+ 
+-  gst_buffer_unmap (buffer, &info);
++  /* the data is in the file whatever happened meanwhile */
++  gst_sparse_file_add_range (dlbuf->file, offset, size, &available);
++  if (dlbuf->sinkresult != GST_FLOW_OK)
++    goto out_flushing;
++  /* the reader asked for another position: write_pos is that one now */
++  if (dlbuf->seeking) {
++    GST_DOWNLOAD_BUFFER_SIGNAL_ADD (dlbuf, offset + size + available);
++    goto out_seeking;
++  }
+   gst_buffer_unref (buffer);
+ 
+-  dlbuf->write_pos = offset + info.size;
+-  dlbuf->bytes_in += info.size;
++  dlbuf->write_pos = offset + size;
++  dlbuf->bytes_in += size;
+ 
+   GST_DOWNLOAD_BUFFER_SIGNAL_ADD (dlbuf, dlbuf->write_pos + available);
+ 
+@@ -1280,7 +1329,6 @@
+ write_error:
+   {
+     GST_DOWNLOAD_BUFFER_MUTEX_UNLOCK (dlbuf);
+-    gst_buffer_unmap (buffer, &info);
+     gst_buffer_unref (buffer);
+     GST_ELEMENT_ERROR (dlbuf, RESOURCE, WRITE,
+         (_("Error while writing to download file.")), ("%s", error->message));
+diff -ru a/plugins/elements/gstdownloadbuffer.h b/plugins/elements/gstdownloadbuffer.h
+--- a/plugins/elements/gstdownloadbuffer.h	2026-10-08 16:20:32
++++ b/plugins/elements/gstdownloadbuffer.h	2026-12-29 12:44:08
+@@ -56,6 +56,10 @@
+ {
+   GstElement element;
+ 
++  /* PS5: file I/O going on without qlock; the file stays open until it is 0 */
++  guint io_users;
++  GCond io_done;
++
+   /*< private > */
+   GstPad *sinkpad;
+   GstPad *srcpad;
+diff -ru a/plugins/elements/gstsparsefile.c b/plugins/elements/gstsparsefile.c
+--- a/plugins/elements/gstsparsefile.c	2026-10-08 16:20:32
++++ b/plugins/elements/gstsparsefile.c	2026-12-29 12:44:08
+@@ -231,6 +231,73 @@
+   g_free (file);
+ }
+ 
++gboolean
++gst_sparse_file_write_data (GstSparseFile * file, gsize offset,
++    gconstpointer data, gsize count, GError ** error)
++{
++  const guint8 *p = data;
++
++  while (file->file && count) {
++    ssize_t n = pwrite (file->fd, p, count, (off_t) offset);
++
++    if (n < 0 && errno == EINTR)
++      continue;
++    if (n <= 0) {
++      gint err = n < 0 ? errno : ENOSPC;
++
++      g_set_error (error, GST_SPARSE_FILE_IO_ERROR,
++          gst_sparse_file_io_error_from_errno (err), "Error writing file: %s",
++          g_strerror (err));
++      return FALSE;
++    }
++    p += n;
++    offset += n;
++    count -= n;
++  }
++  return TRUE;
++}
++
++gsize
++gst_sparse_file_read_data (GstSparseFile * file, gsize offset, gpointer data,
++    gsize count, GError ** error)
++{
++  gsize done = 0;
++
++  if (!file->file)
++    return count;
++  while (done < count) {
++    ssize_t n = pread (file->fd, (guint8 *) data + done, count - done,
++        (off_t) (offset + done));
++
++    if (n < 0 && errno == EINTR)
++      continue;
++    if (n < 0) {
++      g_set_error (error, GST_SPARSE_FILE_IO_ERROR,
++          gst_sparse_file_io_error_from_errno (errno), "Error reading file: %s",
++          g_strerror (errno));
++      return 0;
++    }
++    if (n == 0)
++      break;
++    done += n;
++  }
++  if (done == 0)
++    g_set_error_literal (error, GST_SPARSE_FILE_IO_ERROR,
++        GST_SPARSE_FILE_IO_ERROR_FAILED, "Error reading file: EOF");
++  return done;
++}
++
++gboolean
++gst_sparse_file_has_range (GstSparseFile * file, gsize offset, gsize count,
++    gsize * remaining)
++{
++  GstSparseRange *range = get_read_range (file, offset, count);
++
++  if (range && remaining)
++    *remaining = range->stop - (offset + count);
++  return range != NULL;
++}
++
+ /**
+  * gst_sparse_file_write:
+  * @file: a #GstSparseFile
+@@ -253,26 +320,21 @@
+ gst_sparse_file_write (GstSparseFile * file, gsize offset, gconstpointer data,
+     gsize count, gsize * available, GError ** error)
+ {
+-  GstSparseRange *range, *next;
+-  gsize stop;
+-
+   g_return_val_if_fail (file != NULL, 0);
+   g_return_val_if_fail (count != 0, 0);
+ 
+-  if (file->file) {
+-    if (file->current_pos != offset) {
+-      GST_DEBUG ("seeking to %" G_GSIZE_FORMAT, offset);
+-      if (FSEEK_FILE (file->file, offset))
+-        goto error;
+-    } else if (!file->was_writing) {
+-      fflush (file->file);
+-    }
+-    file->was_writing = TRUE;
+-    if (fwrite (data, count, 1, file->file) != 1)
+-      goto error;
+-  }
++  if (!gst_sparse_file_write_data (file, offset, data, count, error))
++    return 0;
++  gst_sparse_file_add_range (file, offset, count, available);
++  return count;
++}
+ 
+-  file->current_pos = offset + count;
++void
++gst_sparse_file_add_range (GstSparseFile * file, gsize offset, gsize count,
++    gsize * available)
++{
++  GstSparseRange *range, *next;
++  gsize stop;
+ 
+   /* update the new stop position in the range */
+   range = get_write_range (file, offset);
+@@ -300,17 +362,6 @@
+   }
+   if (available)
+     *available = range->stop - stop;
+-
+-  return count;
+-
+-  /* ERRORS */
+-error:
+-  {
+-    g_set_error (error, GST_SPARSE_FILE_IO_ERROR,
+-        gst_sparse_file_io_error_from_errno (errno), "Error writing file: %s",
+-        g_strerror (errno));
+-    return 0;
+-  }
+ }
+ 
+ /**
+@@ -338,62 +389,15 @@
+ gst_sparse_file_read (GstSparseFile * file, gsize offset, gpointer data,
+     gsize count, gsize * remaining, GError ** error)
+ {
+-  GstSparseRange *range;
+-  gsize res = 0;
+-
+   g_return_val_if_fail (file != NULL, 0);
+   g_return_val_if_fail (count != 0, 0);
+ 
+-  if ((range = get_read_range (file, offset, count)) == NULL)
+-    goto no_range;
+-
+-  if (file->file) {
+-    if (file->current_pos != offset) {
+-      GST_DEBUG ("seeking from %" G_GSIZE_FORMAT " to %" G_GSIZE_FORMAT,
+-          file->current_pos, offset);
+-      if (FSEEK_FILE (file->file, offset))
+-        goto error;
+-    } else if (file->was_writing) {
+-      fflush (file->file);
+-    }
+-    file->was_writing = FALSE;
+-    res = fread (data, 1, count, file->file);
+-    if (G_UNLIKELY (res < count))
+-      goto error;
+-  }
+-
+-  file->current_pos = offset + res;
+-
+-  if (remaining)
+-    *remaining = range->stop - file->current_pos;
+-
+-  return count;
+-
+-  /* ERRORS */
+-no_range:
+-  {
++  if (!gst_sparse_file_has_range (file, offset, count, remaining)) {
+     g_set_error_literal (error, GST_SPARSE_FILE_IO_ERROR,
+         GST_SPARSE_FILE_IO_ERROR_WOULD_BLOCK, "Offset not written to file yet");
+     return 0;
+   }
+-error:
+-  {
+-    if (ferror (file->file)) {
+-      g_set_error (error, GST_SPARSE_FILE_IO_ERROR,
+-          gst_sparse_file_io_error_from_errno (errno), "Error reading file: %s",
+-          g_strerror (errno));
+-    } else if (feof (file->file)) {
+-      if (res == 0) {
+-        g_set_error_literal (error, GST_SPARSE_FILE_IO_ERROR,
+-            GST_SPARSE_FILE_IO_ERROR_FAILED, "Error reading file: EOF");
+-      }
+-      return res;
+-    } else {
+-      g_set_error_literal (error, GST_SPARSE_FILE_IO_ERROR,
+-          GST_SPARSE_FILE_IO_ERROR_FAILED, "Error reading file");
+-    }
+-    return 0;
+-  }
++  return gst_sparse_file_read_data (file, offset, data, count, error);
+ }
+ 
+ /**
+diff -ru a/plugins/elements/gstsparsefile.h b/plugins/elements/gstsparsefile.h
+--- a/plugins/elements/gstsparsefile.h	2026-10-08 16:20:32
++++ b/plugins/elements/gstsparsefile.h	2026-12-29 12:44:08
+@@ -103,6 +103,22 @@
+ gboolean        gst_sparse_file_get_range_after  (GstSparseFile *file, gsize offset,
+                                                   gsize *start, gsize *stop);
+ 
++/* PS5: the parts of write and read, so that the caller can do the file I/O
++ * without its lock. The _data functions use only the file descriptor; the
++ * range functions need the caller's lock. */
++G_GNUC_INTERNAL
++gboolean        gst_sparse_file_write_data      (GstSparseFile *file, gsize offset,
++                                                 gconstpointer data, gsize count, GError **error);
++G_GNUC_INTERNAL
++void            gst_sparse_file_add_range       (GstSparseFile *file, gsize offset,
++                                                 gsize count, gsize *available);
++G_GNUC_INTERNAL
++gboolean        gst_sparse_file_has_range       (GstSparseFile *file, gsize offset,
++                                                 gsize count, gsize *remaining);
++G_GNUC_INTERNAL
++gsize           gst_sparse_file_read_data       (GstSparseFile *file, gsize offset,
++                                                 gpointer data, gsize count, GError **error);
++
+ G_END_DECLS
+ 
+ #endif /* __GST_SPARSE_FILE_H__ */

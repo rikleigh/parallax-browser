@@ -194,6 +194,7 @@ struct _GstPs5VdecProxy {
     gboolean drained;
     /* counts */
     guint64 sent, sent_bytes, pictures, released, stale, clipped, other_epoch, late, replies, skipped; /* skipped: AUs not sent, too late */
+    gint64 last_shown;  /* when a picture last went to the sink */
     guint max_temporal; /* HEVC: the highest temporal layer seen */
     gint64 log_window;
     guint64 log_sent, log_pictures;
@@ -681,8 +682,14 @@ static GstFlowReturn handle_reply(GstPs5VdecProxy *self, const struct ps5wk_vide
         return GST_FLOW_OK;
     }
     /* Too late (the sink's QoS reports, as the base class would judge it):
-     * dropped here, where the title can be told. */
-    if (gst_video_decoder_get_max_decode_time(dec, frame) < 0) {
+     * dropped here, where the title can be told. Ten a second are shown all
+     * the same: while catching up the picture moves instead of freezing. */
+    gint64 now = g_get_monotonic_time();
+    if (gst_video_decoder_get_max_decode_time(dec, frame) >= 0)
+        self->last_shown = now;
+    else if (now - self->last_shown >= 100000)
+        self->last_shown = now;
+    else {
         self->late++;
         send_prelease(self, msg->ps5wk_token);
         gst_video_decoder_drop_frame(dec, frame);
