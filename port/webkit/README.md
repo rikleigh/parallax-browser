@@ -1596,7 +1596,9 @@ hundred megabytes, and because a title can't see every drive.
     opens it (R2: its options); on a file or an app folder it shows what
     can be done (install, unpack, exFAT image, *Move…*, *Copy…*,
     *Rename…* with the system keyboard, *Delete* on a second press).
-    Square deletes (a second press), O goes up. Move and copy: open the
+    Square deletes (a second press), L2 goes up (also X on the *Up to*
+    row); O closes the menu, as in the other sections (until 2026-12-29 O
+    went up in a folder and closed only at the drives). Move and copy: open the
     folder it goes into, X on the top row (*Move <name> here*); Square
     there cancels. The jobs show in Downloads. Listing goes to the
     service off the main loop (`ps5wk_dlservice_request_async`;
@@ -1798,6 +1800,62 @@ closed and ends itself once nothing is left to do.
   whose torrent is hybrid too), the C client, loopback only,
   space, games and notifications); `test/torrent/serve-e2e.py`
   serves a page with a `.torrent` and a magnet link for the console.
+
+## File inputs (`<input type="file">`, 2026-12-10)
+
+A page's file input opens the menu on Files, where the file is chosen.
+Until now X on one did nothing: WebKit sent `runOpenPanel` to the UI process,
+the view emitted `run-file-chooser`, nothing in the title handled it, WPE's
+default handler returned FALSE and the request was cancelled when it went.
+No WebKit patch was needed for this; the change is all in the title
+(`apps/title/filepick.c`, `files.c`'s file mode).
+
+- **The flow:** the title keeps the `WebKitFileChooserRequest` and opens
+  the menu on Files at the folder the last file was chosen from (this run),
+  or else at this PS5 user's Downloads. The top row says "Choose a file for
+  <site>", and on the right says what the input's `accept` asks for
+  ("Images", "PDF"...). X on a file chooses it and the menu closes. When
+  the input takes several (`multiple`), X marks files instead ("Marked";
+  they can be in different folders), the top row becomes "Choose these N
+  files" (a ✓, not the ↑ of the "Up to" row below it; "For <site>" and the
+  names under it), and X on it sends them. The title gives WebKit the absolute paths
+  (`webkit_file_chooser_request_select_files`). WebKit adds them to the
+  NetworkProcess's allow-list (`didChooseFilesForOpenPanel`,
+  `AllowFilesAccessFromWebProcess`), and the NetworkProcess (a payload)
+  reads the bytes for a form's POST, a `FileReader` or `fetch`.
+- **Where files can come from:** anything Files lists, which is the drives,
+  favourites and Downloads, read through the download service. `accept`
+  only marks the rows: a file of another type says "Not a type the page
+  asks for", but it can still be chosen, as on other browsers' "All files".
+  WPE passes the MIME types alone (`image/*`, `application/pdf`), not
+  extensions (`.pdf`), so an `accept` with extensions only marks nothing.
+  Types are worked out from the file's extension (`filepick.c` kTypes).
+- **Always answered:** one request at a time (WebKit has one open panel per
+  page). It is cancelled when the menu closes (O from any row, whose hint
+  says "Cancel" while a page waits, so an input pressed by mistake is one
+  press from the page; Options; loading a bookmark), when another tab is
+  shown or this one closes, when its page goes to
+  another address, when its view goes or its WebProcess ends, and when Files is used for something else
+  (moving or copying, choosing a download's folder). A request from a
+  hidden tab, or while View in VR is on or the browser is closing, is
+  cancelled at once. The page's input then works the next time.
+  `/browser/state` has `"filePick":{"pending","multiple","accept"}`.
+- **Limits:** `webkitdirectory` (choosing a folder) isn't offered: WPE
+  doesn't say an input wants one, so a folder input gets the files that are
+  chosen. With the WebProcess in the title (Safer browsing off),
+  `FileInputType` and `File` open and stat the path from the title, which
+  can't see every drive. There the `File` may have no ID and a
+  `lastModified` of now, but the bytes come from the NetworkProcess, so the
+  upload should still work. Not checked on the console yet, on `/data` or
+  on USB. Files from a phone or a computer ("Send from phone": a QR code,
+  the link server receiving the upload into `users/<id>/uploads/`, which
+  then answers the same request) are next.
+- **Test:** `test/input/file-upload.html`, served with
+  `python3 port/webkit/test/input/upload-echo.py` (its POST `/echo` answers
+  with each part's size and SHA-256). The page shows what it got (name,
+  size, type, date, first bytes, SHA-256, a preview for images) and lists
+  what to check. The menu's look: `apps/title/uipreview`
+  (`menu-files-pick-file`, `menu-files-pick-files`).
 
 ## Connections to the console itself (patch 0107, 2026-11-10)
 

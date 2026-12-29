@@ -38,6 +38,7 @@
 #include "runtime.h"
 #include "downloads.h"
 #include "files.h"
+#include "filepick.h"
 #include "dlm.h"
 #include "popups.h"
 #include "qrcode.h"
@@ -1659,6 +1660,7 @@ void ps5wk_connect_web_view(WebKitWebView* view)
     g_signal_connect(view, "web-process-terminated", G_CALLBACK(onWebProcessTerminated), NULL);
     g_signal_connect(view, "mouse-target-changed", G_CALLBACK(onMouseTargetChanged), NULL);
     ps5wk_adblock_connect_view(view); /* per-site cosmetic filters and scriptlets */
+    ps5wk_filepick_connect(view);     /* <input type="file">: the menu's Files list */
 }
 
 /* Another tab shown (browserui.c): everything here that acts on "the page"
@@ -1666,6 +1668,7 @@ void ps5wk_connect_web_view(WebKitWebView* view)
 void ps5wk_set_active_web_view(WebKitWebView* view)
 {
     webView = view;
+    ps5wk_filepick_view_shown(view); /* a page's file input on the tab left: no files */
     wpe_display_ps5_set_pointer_over_link(WPE_DISPLAY_PS5(display), ps5wk_hover_link() != NULL);
     ps5wk_adblock_set_web_view(view);
     ps5wk_vr_set_web_view(view);

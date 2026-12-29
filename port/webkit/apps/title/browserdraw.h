@@ -119,11 +119,12 @@ typedef struct {
     unsigned downloadsActive;
     double downloadsProgress;
     /* the footer in the Downloads and Files lists: what X, Square and R2
-     * do for the row focused (NULL: nothing), and O (NULL: "Close") */
+     * do for the row focused (NULL: nothing), and L2 (Files: "Up") */
     const char* downloadCross;
     const char* downloadSquare;
     const char* listR2;
-    const char* listCircle;
+    const char* listL2;
+    const char* circleLabel; /* what O does (NULL: "Close menu"; "Cancel" while a page waits for a file) */
     const char* filesError; /* Files: the drives couldn't be listed (why) */
     /* the footer on the Home button: what Square does (NULL: nothing) */
     const char* homeSquare;

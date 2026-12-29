@@ -57,6 +57,7 @@
 #include "browserdraw.h"
 #include "downloads.h"
 #include "files.h"
+#include "filepick.h"
 #include "viewinvr.h"
 #include "../common/webmem.h"
 
@@ -1389,9 +1390,12 @@ static void fillState(BUIState* s)
     if (section == SEC_DOWNLOADS && zone == ZONE_LIST && listFocus < (int)ps5wk_downloads_count())
         ps5wk_downloads_hints((unsigned)listFocus, &s->downloadCross, &s->downloadSquare, &s->listR2);
     if (section == SEC_FILES && zone == ZONE_LIST && listFocus < (int)ps5wk_files_count())
-        ps5wk_files_hints((unsigned)listFocus, &s->downloadCross, &s->downloadSquare, &s->listR2, &s->listCircle);
+        ps5wk_files_hints((unsigned)listFocus, &s->downloadCross, &s->downloadSquare, &s->listR2, &s->listL2);
     if (section == SEC_FILES)
         s->filesError = ps5wk_files_error();
+    /* a page's file input waits: O closing the menu gives it no files */
+    if (ps5wk_filepick_pending())
+        s->circleLabel = "Cancel";
     if (detailsOpen && section == SEC_DOWNLOADS && detailsRow() >= 0) {
         ps5wk_downloads_details((unsigned)detailsIndex, &details);
         if (details.count)
@@ -1675,11 +1679,14 @@ static void setMenu(gboolean open)
         drawCount = 0;
         drawTotalUS = drawMaxUS = 0;
         spike_log("browser: menu open");
-    } else if (drawCount)
-        spike_log("browser: menu closed (drawn %u times, %.1f ms on average, %.1f ms at most)", drawCount,
-            drawTotalUS / 1000.0 / drawCount, drawMaxUS / 1000.0);
-    else
-        spike_log("browser: menu closed");
+    } else {
+        if (drawCount)
+            spike_log("browser: menu closed (drawn %u times, %.1f ms on average, %.1f ms at most)", drawCount,
+                drawTotalUS / 1000.0 / drawCount, drawMaxUS / 1000.0);
+        else
+            spike_log("browser: menu closed");
+        ps5wk_filepick_menu_closed(); /* a page's file input still waiting: it gets no files */
+    }
     redraw();
 }
 
@@ -1928,6 +1935,22 @@ gboolean ps5wk_browser_pick_download_folder(void)
         setMenu(TRUE);
     setSection(SEC_FILES);
     ps5wk_files_pick_default(ps5wk_downloads_default_folder());
+    zone = ZONE_LIST;
+    listFocus = 0;
+    keepFocusVisible();
+    redraw();
+    return TRUE;
+}
+
+gboolean ps5wk_browser_pick_file(const char* folder)
+{
+    if (!tabs || ps5wk_vr_active() || ps5wk_browser_winding_down())
+        return FALSE;
+    choicesOpen = detailsOpen = FALSE;
+    if (!menuOpen)
+        setMenu(TRUE);
+    setSection(SEC_FILES);
+    ps5wk_files_pick_file(folder);
     zone = ZONE_LIST;
     listFocus = 0;
     keepFocusVisible();
@@ -2365,7 +2388,8 @@ static void menuButtons(guint32 pressed)
     /* something was just unpacked (its notice says Options shows it) */
     if ((pressed & WPE_DISPLAY_PS5_BUTTON_OPTIONS) && showRecentUnpack())
         return;
-    if ((pressed & WPE_DISPLAY_PS5_BUTTON_CIRCLE) && section == SEC_FILES && zone == ZONE_LIST && ps5wk_files_up()) {
+    /* Files: L2 goes up a folder (O closes the menu, as everywhere else) */
+    if ((pressed & WPE_DISPLAY_PS5_BUTTON_L2) && section == SEC_FILES && zone == ZONE_LIST && ps5wk_files_up()) {
         deleteArmed = -1;
         redraw();
         return;
@@ -3074,7 +3098,9 @@ static char* stateJSON(void)
     ps5wk_entries_json(out, ps5wk_bookmarks(), 500);
     g_string_append_printf(out, ",\"historyLength\":%u,\"history\":", ps5wk_history()->len);
     ps5wk_entries_json(out, ps5wk_history(), 50);
-    g_string_append_printf(out, ",\"detailsOpen\":%s,\"deleteArmed\":%d,\"downloads\":", detailsOpen ? "true" : "false", deleteArmed);
+    g_string_append_printf(out, ",\"detailsOpen\":%s,\"deleteArmed\":%d,\"filePick\":", detailsOpen ? "true" : "false", deleteArmed);
+    ps5wk_filepick_json(out);
+    g_string_append(out, ",\"downloads\":");
     ps5wk_downloads_json(out);
     g_string_append(out, "}\n");
     return g_string_free(out, FALSE);

@@ -6,10 +6,17 @@
  * (X: its options: a new folder, favourite, where downloads go); then its
  * folders and files (the service's "ls": folders first). X on a folder
  * opens it (R2: its options), X on a file or an app folder shows what can
- * be done with it, Square deletes (a second press), O goes up.
+ * be done with it, Square deletes (a second press), L2 goes up (O closes
+ * the menu, as in the other sections).
  *
  * Moving, copying and choosing a download's folder work by going to the
  * folder: the first row then says "Move <name> here" and X does it.
+ *
+ * A page's file input (filepick.c) uses the file mode: X on a file chooses
+ * it for the page and closes the menu; when the input takes several, X marks
+ * files (in any folders) and the first row, "Choose these N files", sends
+ * them. O cancels: it closes the menu, as everywhere (its hint says
+ * "Cancel" then), and the page's input gets no files.
  *
  * Listing is asynchronous (ps5wk_dlservice_request_async); a reply for a
  * place no longer shown is dropped (generation).
@@ -17,6 +24,7 @@
 #define SPIKE_NAME "ps5browser"
 #include "common/spike.h"
 #include "files.h"
+#include "filepick.h"
 #include "browser.h"
 #include "dlservice.h"
 #include "downloads.h"
@@ -37,11 +45,12 @@ static unsigned generation;
 static char* focusName; /* the entry to focus once listed */
 static gboolean focusChoices; /* ... and its dialog opened (ps5wk_files_open_choices) */
 
-enum { MODE_NONE, MODE_MOVE, MODE_COPY, MODE_PICK, MODE_DEFAULT }; /* default: the folder new downloads go to */
+enum { MODE_NONE, MODE_MOVE, MODE_COPY, MODE_PICK, MODE_DEFAULT, MODE_FILE }; /* default: the folder new downloads go to; file: a page's file input */
 static int mode;
 static char* modeSrc;   /* move, copy: what goes */
 static char* modeName;  /* its name, or the download's file name */
 static unsigned modeDownload; /* pick: the download's id */
+static GPtrArray* modeMarked; /* file, several: the paths marked (g_free) */
 
 enum { R_NONE, R_DRIVE, R_FAVORITE, R_DOWNLOADS, R_PLACE, R_UP, R_ENTRY }; /* in a folder: R_PLACE, R_UP, then R_ENTRY */
 typedef struct {
@@ -413,10 +422,46 @@ void ps5wk_files_open_choices(const char* folder, const char* name)
 
 static void clearMode(void)
 {
+    int was = mode;
     mode = MODE_NONE;
     g_clear_pointer(&modeSrc, g_free);
     g_clear_pointer(&modeName, g_free);
     modeDownload = 0;
+    if (modeMarked)
+        g_ptr_array_set_size(modeMarked, 0);
+    /* another mode, or a cancel: the page's input gets no files (this ends
+     * the file mode first, so it doesn't come back here) */
+    if (was == MODE_FILE)
+        ps5wk_filepick_cancel("Files did something else");
+}
+
+static int markedIndex(const char* path)
+{
+    for (unsigned i = 0; path && modeMarked && i < modeMarked->len; i++) {
+        if (!strcmp(g_ptr_array_index(modeMarked, i), path))
+            return (int)i;
+    }
+    return -1;
+}
+
+void ps5wk_files_pick_file(const char* folder)
+{
+    if (mode == MODE_FILE)
+        mode = MODE_NONE; /* filepick.c already ended the request before */
+    clearMode();
+    mode = MODE_FILE;
+    if (!modeMarked)
+        modeMarked = g_ptr_array_new_with_free_func(g_free);
+    navigate(folder, NULL);
+}
+
+void ps5wk_files_pick_file_end(void)
+{
+    if (mode != MODE_FILE)
+        return;
+    mode = MODE_NONE; /* ended: clearMode doesn't cancel it again */
+    clearMode();
+    ps5wk_browser_files_changed(-1);
 }
 
 void ps5wk_files_pick_folder(unsigned download, const char* fileName)
@@ -456,6 +501,8 @@ static gboolean modeTarget(void)
         return g_strcmp0(place, ps5wk_downloads_default_folder()) != 0;
     if (mode == MODE_PICK)
         return TRUE;
+    if (mode == MODE_FILE)
+        return ps5wk_filepick_multiple() && modeMarked && modeMarked->len;
     char* parent = g_path_get_dirname(modeSrc);
     size_t sl = strlen(modeSrc);
     gboolean ok = strcmp(place, parent) && strcmp(place, modeSrc) && !(!strncmp(place, modeSrc, sl) && place[sl] == '/');
@@ -541,7 +588,34 @@ void ps5wk_files_row(unsigned index, BUIRow* r)
         break;
     case R_PLACE: {
         char* name = ps5wk_files_place_name(place);
-        if (mode != MODE_NONE) {
+        if (mode == MODE_FILE) {
+            const char* accept = ps5wk_filepick_accept_text();
+            if (modeTarget()) {
+                r->action = TRUE;
+                snprintf(r->kind, sizeof r->kind, "✓"); /* done marking (not ↑, the row below that goes up) */
+                if (modeMarked->len == 1)
+                    snprintf(title, sizeof title, "Choose this file");
+                else
+                    snprintf(title, sizeof title, "Choose these %u files", modeMarked->len);
+                r->tone = BUI_TONE_ACTIVE;
+                GString* names = g_string_new(NULL);
+                g_string_append_printf(names, "For %s · ", ps5wk_filepick_site());
+                for (unsigned i = 0; i < modeMarked->len && names->len < sizeof r->detail; i++) {
+                    char* base = g_path_get_basename(g_ptr_array_index(modeMarked, i));
+                    g_string_append_printf(names, "%s%s", i ? ", " : "", base);
+                    g_free(base);
+                }
+                snprintf(r->detail, sizeof r->detail, "%s", names->str);
+                g_string_free(names, TRUE);
+            } else {
+                snprintf(r->kind, sizeof r->kind, "DIR");
+                snprintf(title, sizeof title, "Choose %s for %s", ps5wk_filepick_multiple() ? "files" : "a file", ps5wk_filepick_site());
+                snprintf(r->detail, sizeof r->detail, "%s", loadError ? loadError : loading && !listed ? "Reading the folder…" : name);
+                r->tone = loadError ? BUI_TONE_WARN : BUI_TONE_PLAIN;
+            }
+            if (accept)
+                snprintf(r->state, sizeof r->state, "%s", accept);
+        } else if (mode != MODE_NONE) {
             const char* verb = mode == MODE_MOVE ? "move" : mode == MODE_COPY ? "copy" : "save";
             if (modeTarget()) {
                 r->action = TRUE;
@@ -616,7 +690,13 @@ void ps5wk_files_row(unsigned index, BUIRow* r)
             formatBytes(size, sizeof size, mj_number(ref.item, "size", -1));
             snprintf(r->detail, sizeof r->detail, "%s · %s", size, when);
         }
-        if (ps5wk_downloads_in_use(ref.path)) {
+        if (mode == MODE_FILE && !mj_bool(ref.item, "dir")) {
+            if (markedIndex(ref.path) >= 0) {
+                snprintf(r->state, sizeof r->state, "Marked");
+                r->tone = BUI_TONE_DONE;
+            } else if (!ps5wk_filepick_accepts(name))
+                snprintf(r->state, sizeof r->state, "Not a type the page asks for");
+        } else if (ps5wk_downloads_in_use(ref.path)) {
             snprintf(r->state, sizeof r->state, "In use");
             r->tone = BUI_TONE_ACTIVE;
         } else if (mj_bool(ref.item, "dir") && !g_strcmp0(ref.path, ps5wk_downloads_default_folder())) {
@@ -630,14 +710,14 @@ void ps5wk_files_row(unsigned index, BUIRow* r)
     rowFree(&ref);
 }
 
-void ps5wk_files_hints(unsigned index, const char** cross, const char** square, const char** r2, const char** circle)
+void ps5wk_files_hints(unsigned index, const char** cross, const char** square, const char** r2, const char** l2)
 {
-    *cross = *square = *r2 = *circle = NULL;
+    *cross = *square = *r2 = *l2 = NULL;
     RowRef ref;
     if (!rowAt(index, &ref))
         return;
     if (place)
-        *circle = "Up";
+        *l2 = "Up";
     switch (ref.type) {
     case R_DRIVE:
     case R_DOWNLOADS:
@@ -648,7 +728,10 @@ void ps5wk_files_hints(unsigned index, const char** cross, const char** square, 
         *square = "Remove the favourite";
         break;
     case R_PLACE:
-        if (mode != MODE_NONE) {
+        if (mode == MODE_FILE) {
+            if (modeTarget())
+                *cross = "Choose"; /* O cancels (the menu closes) */
+        } else if (mode != MODE_NONE) {
             if (modeTarget())
                 *cross = mode == MODE_MOVE ? "Move here" : mode == MODE_COPY ? "Copy here" : mode == MODE_DEFAULT ? "Use this folder" : "Save here";
             *square = mode == MODE_PICK ? "Choose later" : "Cancel";
@@ -663,6 +746,8 @@ void ps5wk_files_hints(unsigned index, const char** cross, const char** square, 
         if (mode != MODE_NONE) {
             if (dir)
                 *cross = "Open";
+            else if (mode == MODE_FILE)
+                *cross = !ps5wk_filepick_multiple() ? "Choose" : markedIndex(ref.path) >= 0 ? "Unmark" : "Mark";
             break;
         }
         if (dir && !app) {
@@ -683,10 +768,25 @@ void ps5wk_files_hints(unsigned index, const char** cross, const char** square, 
 
 /* ---------------------------------------------------------------- doing */
 
+/* The page's input gets these files (the mode ends). */
+static int chooseFiles(const char* const* paths)
+{
+    ps5wk_filepick_select(paths);
+    return PS5WK_FILES_MENU_CLOSE;
+}
+
 static int doMode(void)
 {
     if (!modeTarget())
         return PS5WK_FILES_NOTHING;
+    if (mode == MODE_FILE) {
+        char** paths = g_new0(char*, modeMarked->len + 1);
+        for (unsigned i = 0; i < modeMarked->len; i++)
+            paths[i] = g_strdup(g_ptr_array_index(modeMarked, i));
+        int result = chooseFiles((const char* const*)paths);
+        g_strfreev(paths);
+        return result;
+    }
     if (mode == MODE_PICK) {
         char id[16];
         snprintf(id, sizeof id, "%u", modeDownload);
@@ -745,6 +845,18 @@ int ps5wk_files_activate(unsigned index, gboolean alternative)
             if (dir) {
                 navigate(ref.path, NULL);
                 result = PS5WK_FILES_DONE;
+            } else if (mode == MODE_FILE && !alternative) {
+                if (!ps5wk_filepick_multiple()) {
+                    const char* paths[] = { ref.path, NULL };
+                    result = chooseFiles(paths);
+                } else {
+                    int at = markedIndex(ref.path);
+                    if (at >= 0)
+                        g_ptr_array_remove_index(modeMarked, (unsigned)at);
+                    else
+                        g_ptr_array_add(modeMarked, g_strdup(ref.path));
+                    result = PS5WK_FILES_DONE;
+                }
             }
         } else if (dir && (app ? alternative : !alternative)) {
             navigate(ref.path, NULL);

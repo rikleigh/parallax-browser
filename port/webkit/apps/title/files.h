@@ -28,8 +28,9 @@ unsigned ps5wk_files_count(void);
 /* The drives couldn't be listed: why, and that it is tried again (NULL: no error). */
 const char* ps5wk_files_error(void);
 void ps5wk_files_row(unsigned index, BUIRow* row);
-/* What X, Square, R2 and O do for a row (NULL: nothing; O NULL: close). */
-void ps5wk_files_hints(unsigned index, const char** cross, const char** square, const char** r2, const char** circle);
+/* What X, Square, R2 and L2 do for a row (NULL: nothing). O always closes
+ * the menu, as in the other sections; L2 goes up a folder. */
+void ps5wk_files_hints(unsigned index, const char** cross, const char** square, const char** r2, const char** l2);
 
 /* What X (or R2) did. */
 enum {
@@ -37,7 +38,7 @@ enum {
     PS5WK_FILES_CHOICES,      /* open the dialog for the row (ps5wk_files_choices_open) */
     PS5WK_FILES_DONE,         /* done (a folder opened, a job started) */
     PS5WK_FILES_TO_DOWNLOADS, /* back to the Downloads list */
-    PS5WK_FILES_MENU_CLOSE,   /* the download waiting for a folder has one: back to the page */
+    PS5WK_FILES_MENU_CLOSE,   /* the download waiting for a folder has one, the page's input its files: back to the page */
 };
 int ps5wk_files_activate(unsigned index, gboolean alternative);
 /* What a row is, kept while the listing changes (g_free; NULL: no row). */
@@ -65,6 +66,12 @@ void ps5wk_files_pick_folder(unsigned download, const char* fileName);
 void ps5wk_files_pick_default(const char* folder);
 /* The download waiting for a folder went (saved elsewhere, removed). */
 void ps5wk_files_pick_cancel(unsigned download);
+/* Files to choose a file for a page's file input (filepick.c), at folder:
+ * X on a file sends it (several: marks it, then "Choose these N files" on
+ * the top row) and the menu closes; O (closing the menu) cancels. */
+void ps5wk_files_pick_file(const char* folder);
+/* filepick.c: the request was answered or cancelled: the file mode ends. */
+void ps5wk_files_pick_file_end(void);
 
 /* downloads.c: the service's "peekend" for a Files look (id "f<n>"). */
 void ps5wk_files_peek_ended(const char* id, GHashTable* params);

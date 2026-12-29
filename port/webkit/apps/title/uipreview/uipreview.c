@@ -141,7 +141,17 @@ static const FileSample kFolder[] = {
     { "PPSA01234.exfat", "EXFAT", "4.00 GB · 01 Nov 19:30", "", BUI_TONE_PLAIN },
     { "notes.txt", "TXT", "2 KB · 30 Oct 08:00", "", BUI_TONE_PLAIN },
 };
-static int filesAtDrives = 0, filesMoving = 0;
+/* A page's file input (files.c's file mode): Downloads, photos and a few others. */
+static const FileSample kPick[] = {
+    { "Choose a file for imgur.com", "DIR", "Downloads › photos", "Images", BUI_TONE_PLAIN },
+    { "Up to Downloads", "↑", "/user/home/1a2b3c4d/downloads", "", BUI_TONE_PLAIN },
+    { "2025 trip", "DIR", "Folder · 12 Nov 18:02", "", BUI_TONE_PLAIN },
+    { "IMG_2041.jpg", "JPG", "3.4 MB · 14 Nov 10:21", "", BUI_TONE_PLAIN },
+    { "IMG_2042.jpg", "JPG", "3.1 MB · 14 Nov 10:22", "", BUI_TONE_PLAIN },
+    { "screenshot.png", "PNG", "812 KB · 02 Dec 20:47", "", BUI_TONE_PLAIN },
+    { "receipt.pdf", "PDF", "96 KB · 30 Nov 09:15", "Not a type the page asks for", BUI_TONE_PLAIN },
+};
+static int filesAtDrives = 0, filesMoving = 0, filesPicking = 0; /* picking: 1 one file, 2 several (two marked) */
 
 static int tabCount = 5, shownTab = 0, armed = 0, bookmarkCount = 6;
 
@@ -180,8 +190,22 @@ static void row(int index, BUIRow* r, void* user)
             r->tone = BUI_TONE_WARN;
         }
     } else if (s->section == SEC_FILES) {
-        const FileSample* f = filesAtDrives ? &kDrives[index] : &kFolder[index];
+        const FileSample* f = filesPicking ? &kPick[index] : filesAtDrives ? &kDrives[index] : &kFolder[index];
         r->title = f->name;
+        if (filesPicking == 2 && !index) {
+            r->title = "Choose these 2 files";
+            r->action = TRUE;
+            snprintf(r->kind, sizeof r->kind, "✓");
+            snprintf(r->detail, sizeof r->detail, "For discord.com · IMG_2041.jpg, screenshot.png");
+            snprintf(r->state, sizeof r->state, "Images");
+            r->tone = BUI_TONE_ACTIVE;
+            r->progress = -1;
+            return;
+        }
+        if (filesPicking == 2 && (index == 3 || index == 5)) {
+            snprintf(r->state, sizeof r->state, "Marked");
+            r->tone = BUI_TONE_DONE;
+        }
         if (!filesAtDrives && !index && filesMoving == 3) {
             r->title = "New downloads go here";
             snprintf(r->kind, sizeof r->kind, "DIR");
@@ -626,7 +650,7 @@ int main(int argc, char** argv)
     s.listFocus = 4;
     s.downloadCross = "Choose";
     s.downloadSquare = "Delete";
-    s.listCircle = "Up";
+    s.listL2 = "Up";
     menuShot("menu-files-folder", &s);
     filesMoving = 1;
     s.listFocus = 0;
@@ -642,11 +666,25 @@ int main(int argc, char** argv)
     menuShot("menu-files-default-current", &s);
     filesMoving = 0;
     s.rowCount = 0;
-    s.downloadCross = s.downloadSquare = s.listCircle = NULL;
+    s.downloadCross = s.downloadSquare = s.listL2 = NULL;
     s.filesError = "The download service didn't answer · trying again";
     menuShot("menu-files-error", &s);
     s.filesError = NULL;
     filesMoving = 0;
+    filesPicking = 1;
+    s.rowCount = G_N_ELEMENTS(kPick);
+    s.listFocus = 3;
+    s.downloadCross = "Choose";
+    s.downloadSquare = NULL;
+    s.listL2 = "Up";
+    s.circleLabel = "Cancel";
+    menuShot("menu-files-pick-file", &s);
+    filesPicking = 2;
+    s.listFocus = 0;
+    s.downloadCross = "Choose";
+    menuShot("menu-files-pick-files", &s);
+    filesPicking = 0;
+    s.downloadCross = s.downloadSquare = s.listL2 = s.circleLabel = NULL;
 
     s = baseState();
     s.section = SEC_DOWNLOADS;

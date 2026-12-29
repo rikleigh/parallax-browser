@@ -702,13 +702,15 @@ static void drawFooter(WPEDisplayPS5Canvas* c, const BUIState* s, int px, int py
             x += hint(c, x, cy, "□", s->downloadSquare) + 32;
         if (list && s->listR2)
             x += hint(c, x, cy, "R2", s->listR2) + 32;
+        if (list && s->listL2)
+            x += hint(c, x, cy, "L2", s->listL2) + 32;
     } else {
         x += hint(c, x, cy, "✕", list ? "Open" : "Select") + 32;
         x += hint(c, x, cy, "R2", "New tab") + 32;
         x += hint(c, x, cy, "□", "Delete") + 32;
     }
     x += hint(c, x, cy, "△", "Address") + 32;
-    x += hint(c, x, cy, "○", list && s->listCircle ? s->listCircle : "Close menu");
+    x += hint(c, x, cy, "○", s->circleLabel ? s->circleLabel : "Close menu");
 
     /* on the right: what the other buttons do from here. O held closes the
      * browser (browserui.c: closeHeld); its hint is the one left out when

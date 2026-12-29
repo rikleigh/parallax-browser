@@ -1,0 +1,105 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>File upload</title>
+<meta name="viewport" content="width=device-width">
+<!-- File inputs (<input type="file">): the menu opens on Files in its file
+     mode (apps/title/filepick.c, files.c; README "File inputs").
+     Serve it with test/input/upload-echo.py on the Mac (it serves this page
+     and answers the form's POST with each part's name, size and SHA-256), or
+     add ?echo=https://httpbin.org/post to post somewhere else.
+     What to check on the TV:
+       1. X on "One file": the menu opens on Files at the last folder a file
+          was chosen from (the first time: this user's Downloads); the top row
+          says "Choose a file for <host>". X on a file: the menu closes and
+          the box below shows its name, size, type, date and first bytes.
+       2. X on "Several files": X marks files ("Marked"), in any folders; the
+          top row becomes "Choose these N files" (a ✓); X there sends them.
+       3. X on "Images only": files that aren't images say "Not a type the
+          page asks for" (they can still be chosen).
+       4. "Send the form": the echo answers with each file's size and SHA-256;
+          compare with `shasum -a 256` of the file.
+       5. Cancel each way: O on any row (its hint says "Cancel"; back to the
+          page), Options,
+          L1/R1 to Tabs and another tab, closing the tab. Each time the input
+          must still open Files on the next X (the title log:
+          "[filepick] cancelled (...)").
+       6. "Folder (webkitdirectory)": out of scope; whatever is chosen, the
+          page gets the files themselves.
+     Do it with Safer browsing off (the WebProcess in the title) and on (the
+     WebProcess a payload), from /data (Downloads) and from a USB drive. -->
+<style>
+  body { font: 20px/1.4 system-ui, sans-serif; margin: 24px 40px; background: #111; color: #eee; }
+  fieldset { border: 1px solid #555; margin: 0 0 16px; padding: 12px 16px; }
+  legend { padding: 0 6px; color: #9cf; }
+  label { display: block; margin: 8px 0; }
+  input[type=file] { font-size: 20px; }
+  button { font-size: 20px; padding: 8px 18px; }
+  pre { background: #000; padding: 12px; white-space: pre-wrap; word-break: break-all; min-height: 3em; }
+  img { max-width: 240px; max-height: 160px; margin: 4px 8px 4px 0; vertical-align: top; }
+</style></head>
+<body>
+<h1>File upload</h1>
+<form id="form" method="post" enctype="multipart/form-data">
+  <fieldset><legend>Inputs</legend>
+    <label>One file <input type="file" name="one" id="one"></label>
+    <label>Several files <input type="file" name="several" id="several" multiple></label>
+    <label>Images only <input type="file" name="images" id="images" accept="image/*" multiple></label>
+    <label>PDF or text (accept=".pdf,text/plain") <input type="file" name="docs" id="docs" accept=".pdf,text/plain"></label>
+    <label>Folder (webkitdirectory) <input type="file" name="folder" id="folder" webkitdirectory></label>
+    <input type="hidden" name="note" value="ps5 file upload test">
+  </fieldset>
+  <button type="submit">Send the form</button>
+  <span id="where"></span>
+</form>
+<h2>What the page got</h2>
+<div id="previews"></div>
+<pre id="out">Nothing chosen yet.</pre>
+<script>
+const out = document.getElementById('out');
+const previews = document.getElementById('previews');
+const echo = new URLSearchParams(location.search).get('echo') || '/echo';
+const form = document.getElementById('form');
+form.action = echo;
+document.getElementById('where').textContent = ' to ' + echo;
+
+function log(line) {
+  if (out.textContent === 'Nothing chosen yet.') out.textContent = '';
+  out.textContent += line + '\n';
+}
+
+function hex(buffer) {
+  return Array.from(new Uint8Array(buffer)).map(b => b.toString(16).padStart(2, '0')).join(' ');
+}
+
+async function sha256(file) {
+  if (!crypto.subtle || file.size > 256 * 1024 * 1024) return '(not computed)';
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+for (const input of document.querySelectorAll('input[type=file]')) {
+  input.addEventListener('click', () => log(`[${input.id}] clicked`));
+  input.addEventListener('cancel', () => log(`[${input.id}] cancel event`));
+  input.addEventListener('change', async () => {
+    log(`[${input.id}] change: ${input.files.length} file(s)`);
+    for (const file of input.files) {
+      const head = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(hex(reader.result));
+        reader.onerror = () => resolve('FileReader error: ' + reader.error);
+        reader.readAsArrayBuffer(file.slice(0, 16));
+      });
+      log(`  ${file.webkitRelativePath || file.name} · ${file.size} bytes · ${file.type || '(no type)'} · ` +
+          `modified ${new Date(file.lastModified).toISOString()}`);
+      log(`  first bytes: ${head}`);
+      log(`  sha256: ${await sha256(file)}`);
+      if (file.type.startsWith('image/')) {
+        const img = document.createElement('img');
+        img.src = URL.createObjectURL(file);
+        img.title = file.name;
+        previews.appendChild(img);
+      }
+    }
+  });
+}
+</script>
+</body></html>
