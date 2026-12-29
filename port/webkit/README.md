@@ -2621,7 +2621,11 @@ planned below, with these details:
   and one for 14.42 (reported, not checked here), used on all of 14.x on the
   assumption that its library is the same; any other firmware decodes
   in software. The anchor string alone let 14.42 use 13.60's offsets, a
-  SIGILL. View in VR's tables (`psvr2.c`) are chosen the same way: 13.60 only.
+  SIGILL. The title first tries the functions as its own imports
+  (`apps/title/titlevdecimports.c`), which the loader binds by name on any
+  firmware, as for the keyboard; the offsets are the fallback. Not run on a
+  console yet: the log's `[vdec]` line says how many were bound by import and
+  how many of those agree with the table. View in VR's tables (`psvr2.c`) are chosen the same way: 13.60 only.
 - The WebProcess asks the title at start (QUERY role) and raises
   `WEBKIT_GST_VIDEO_DECODING_LIMIT` to 7680x4320@60 when it decodes in
   hardware: YouTube offers VP9 up to 2160p60, and `hvc1`/`hev1` are

@@ -128,6 +128,10 @@ __attribute__((format(printf, 1, 2))) static void logf_(const char *fmt, ...)
         printf("%s\n", line);
 }
 
+/* The function as the title's own import (apps/title/titlevdecimports.c), bound
+ * by the system's loader once the module is loaded; absent in the spikes. */
+void *vdec2_import(const char *name) __attribute__((weak));
+
 /* -- loading: by name, then by export offset ------------------------------- */
 typedef struct { const char *name; uint32_t offset; } export_sig_t;
 typedef struct { uint32_t va; const char *text; } export_anchor_t;
@@ -202,7 +206,7 @@ int vdec2_load(void)
         h = sceKernelLoadStartModule(paths[i], 0, NULL, 0, NULL, &res);
         which = i;
     }
-    int by_name = 0, by_offset = 0, missing = 0;
+    int by_import = 0, agree = 0, by_name = 0, by_offset = 0, missing = 0;
     const unsigned fw = ps5fw_version();
     size_t t = 0;
     while (t < COUNT(kTables) && (fw < kTables[t].fw_min || fw > kTables[t].fw_max))
@@ -210,24 +214,32 @@ int vdec2_load(void)
     const int have_table = t < COUNT(kTables);
     const uintptr_t base = h >= 0 && have_table ? module_base_if_anchor(h, kTables[t].anchor) : 0;
     for (size_t i = 0; i < COUNT(kSlots); i++) {
-        *kSlots[i].slot = NULL;
+        void *offset = NULL;
+        for (size_t j = 0; base && j < kTables[t].n; j++)
+            if (!strcmp(kTables[t].sigs[j].name, kSlots[i].name))
+                offset = (void *)(base + kTables[t].sigs[j].offset);
+        *kSlots[i].slot = vdec2_import ? vdec2_import(kSlots[i].name) : NULL;
+        if (*kSlots[i].slot) {
+            by_import++;
+            agree += *kSlots[i].slot == offset; /* the log's check of the table */
+            continue;
+        }
         if (h >= 0 && sceKernelDlsym(h, kSlots[i].name, kSlots[i].slot) == 0 && *kSlots[i].slot) {
             by_name++;
             continue;
         }
-        for (size_t j = 0; base && j < kTables[t].n; j++)
-            if (!strcmp(kTables[t].sigs[j].name, kSlots[i].name))
-                *kSlots[i].slot = (void *)(base + kTables[t].sigs[j].offset);
-        if (*kSlots[i].slot)
+        *kSlots[i].slot = offset;
+        if (offset)
             by_offset++;
         else
             missing++;
     }
     snprintf(s_report, sizeof s_report,
-             "sysmodule 0x%x -> 0x%08x; load %s -> 0x%x; firmware %x.%02x; %d bound by name, "
+             "sysmodule 0x%x -> 0x%08x; load %s -> 0x%x; firmware %x.%02x; "
+             "%d bound by import (%d as in the offset table), %d by name, "
              "%d by offsets (%s), %d missing",
              SYSMODULE_VIDEODEC2, (unsigned)sm, paths[which], (unsigned)h, fw >> 8, fw & 0xff,
-             by_name, by_offset,
+             by_import, agree, by_name, by_offset,
              base ? "anchor matched" : have_table ? "anchor does not match" : "no table for this firmware",
              missing);
     if (missing)

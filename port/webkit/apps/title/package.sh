@@ -89,6 +89,10 @@ prospero-clang -std=gnu11 -O2 -fPIC -c "$HERE/commondialog-stub.c" -o "$W/tool/c
 "$LLD" --shared -soname libSceCommonDialog.sprx -o "$W/tool/libSceCommonDialog.so" "$W/tool/commondialog-stub.o"
 # Hardware video decoding (step 2b): Spike 9's vdec2 + the backend for wpe-ps5's PS5VideoDecoder.
 prospero-clang -std=gnu11 -O2 -Wall "${TF[@]}" -I"$ROOT/spikes/09-hw-decode" -c "$ROOT/spikes/09-hw-decode/vdec2.c" -o "$W/obj/vdec2.o"
+# Its functions as imports, bound by name on any firmware, from a link-only stub.
+prospero-clang -std=gnu11 -O2 -Wall "${TF[@]}" -c "$HERE/titlevdecimports.c" -o "$W/obj/titlevdecimports.o"
+prospero-clang -std=gnu11 -O2 -fPIC -c "$HERE/videodec2-stub.c" -o "$W/tool/videodec2-stub.o"
+"$LLD" --shared -soname libSceVideodec2.sprx -o "$W/tool/libSceVideodec2.so" "$W/tool/videodec2-stub.o"
 prospero-clang -std=gnu11 -O2 -Wall "${TF[@]}" -I"$ROOT/spikes" -I"$PORT/wpe-ps5" -c "$HERE/titlevdec.c" -o "$W/obj/titlevdec.o"
 # libc.a without syscalls.o (raw syscalls: illegal in a title, and they
 # override libkernel's exports); titlesys.c defines what libkernel lacks.
@@ -156,7 +160,7 @@ title_link() {
         -L"$SYS/lib" \
         "$LIBCXX/lib/libc++.a" "$LIBCXX/lib/libc++abi.a" "$LIBCXX/lib/libunwind.a" \
         "$AGC" "$AGCDRIVER" \
-        "$SYS/lib/libScePad.so" "$SYS/lib/libSceUserService.so" "$SYS/lib/libSceImeDialog.so" "$W/tool/libSceCommonDialog.so" \
+        "$SYS/lib/libScePad.so" "$SYS/lib/libSceUserService.so" "$SYS/lib/libSceImeDialog.so" "$W/tool/libSceCommonDialog.so" "$W/tool/libSceVideodec2.so" \
         --as-needed "${sdk_stubs[@]}" --start-group "$W/libc-title.a" --end-group \
         2> "$W/link.log" || {
             { grep -oE 'undefined symbol: .*' "$W/link.log" | sort -u | head -60; } || true
@@ -195,7 +199,7 @@ title_link "${defsyms[@]}" "$W/importcheck.o"
 
 # 4. Convert, fake-sign, assemble the folder title.
 "$TOOL" link --in "$W/llvm-pie.elf" --out "$W/eboot.elf" --stub-dir "$SYS/lib" \
-    --stub "$AGC" --stub "$AGCDRIVER" --stub "$W/tool/libSceCommonDialog.so" \
+    --stub "$AGC" --stub "$AGCDRIVER" --stub "$W/tool/libSceCommonDialog.so" --stub "$W/tool/libSceVideodec2.so" \
     --module-sdk 0x02000009 --companion-sdk 0x08050001 --file-name eboot.elf
 app="$OUT/$TITLE"; rm -rf -- "$app"; mkdir -p "$app/sce_sys" "$app/sce_module"
 "$TOOL" self --sign --in "$W/eboot.elf" --out "$app/eboot.bin" --magic 0x1D3D154F

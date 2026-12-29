@@ -7,7 +7,8 @@
  * decoder element needs.
  *
  * The SDK has no stubs for it, so it is loaded at run time: sysmodule 0xCF,
- * then each function by name (sceKernelDlsym), falling back to per-firmware
+ * then each function as an import of the title (the browser:
+ * apps/title/titlevdecimports.c), by name (sceKernelDlsym), falling back to per-firmware
  * export offsets (exports/videodec2_exports_<fw>.h, tools/gen_export_table.py)
  * for the firmware it runs on, guarded by an anchor string, the way spikes/common/psvr2 binds Hmd2.
  *
