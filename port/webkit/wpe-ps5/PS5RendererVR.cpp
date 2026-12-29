@@ -345,7 +345,7 @@ void main()
 )";
 
 // proj: 0 flat, 1 360, 2 360 SBS, 3 360 TB, 4 180, 5 180 SBS, 6 180 TB,
-// 7 fisheye SBS (equidistant). Stereo: left eye = left / top half.
+// 7 fisheye SBS (equidistant), 8 flat SBS, 9 flat TB. Stereo: left eye = left / top half.
 static const char* kVRFragmentShader = R"(#version 430 core
 in vec2 uv;
 uniform sampler2D video;  // RGBA, row 0 = the picture's top row
@@ -368,7 +368,7 @@ vec4 ray(vec2 p)
 {
     vec3 d = rot * normalize(vec3(mix(-tan_lrud.x, tan_lrud.y, p.x), mix(tan_lrud.z, -tan_lrud.w, p.y), -1.0));
     vec2 tc;
-    if (proj == 0) {
+    if (proj == 0 || proj >= 8) {
         if (d.z > -1e-4)
             return room;
         vec2 q = (d.xy / -d.z) / flatHalf;
@@ -393,9 +393,9 @@ vec4 ray(vec2 p)
             tc = vec2(lon / PI + 0.5, 0.5 - lat / PI);
         }
     }
-    if (proj == 2 || proj == 5 || proj == 7)
+    if (proj == 2 || proj == 5 || proj == 7 || proj == 8)
         tc.x = tc.x * 0.5 + 0.5 * float(eye);
-    else if (proj == 3 || proj == 6)
+    else if (proj == 3 || proj == 6 || proj == 9)
         tc.y = tc.y * 0.5 + 0.5 * float(eye);
     return haveVideo != 0 ? vec4(textureLod(video, tc, 0.0).rgb, 1.0) : black;
 }
@@ -498,7 +498,7 @@ static bool fileExists(const char* path)
 
 static const char* projectionName(int projection)
 {
-    static const char* const names[] = { "flat", "360", "360 SBS", "360 TB", "180", "180 SBS", "180 TB", "fisheye SBS" };
+    static const char* const names[] = { "flat", "360", "360 SBS", "360 TB", "180", "180 SBS", "180 TB", "fisheye SBS", "flat SBS", "flat TB" };
     return projection >= 0 && projection < PS5Renderer::VRProjectionCount ? names[projection] : "?";
 }
 
@@ -994,6 +994,24 @@ void PS5Renderer::vrDrawTV(int64_t now)
     (void)now;
 }
 
+// The playing video among the streams: the largest one with a frame in the
+// last 3 s (pages also play small previews, and a video that decodes slowly
+// shows fewer frames than they do), else the newest.
+const PS5Renderer::VideoSource* PS5Renderer::playingVideoSource(int64_t now) const
+{
+    const VideoSource* best = nullptr;
+    auto recent = [now](const VideoSource& s) { return now - s.lastFrameUS < 3000000; };
+    auto area = [](const VideoSource& s) { return static_cast<int64_t>(s.width) * s.height; };
+    for (unsigned i = 0; i < m_videoSourceCount; i++) {
+        const VideoSource& s = m_videoSources[i];
+        bool better = !best || (recent(s) != recent(*best) ? recent(s)
+            : recent(s) && area(s) != area(*best) ? area(s) > area(*best) : s.lastFrameUS > best->lastFrameUS);
+        if (better)
+            best = &s;
+    }
+    return best;
+}
+
 void PS5Renderer::vrRenderEyes(unsigned buffer, const void* framePointer)
 {
     PS5VRState* vr = m_vr;
@@ -1004,11 +1022,7 @@ void PS5Renderer::vrRenderEyes(unsigned buffer, const void* framePointer)
             source = &m_videoSources[i];
     }
     if (!source) {
-        // The newest stream that showed a frame (the playing video).
-        for (unsigned i = 0; i < m_videoSourceCount; i++) {
-            if (!source || m_videoSources[i].lastFrameUS > source->lastFrameUS)
-                source = &m_videoSources[i];
-        }
+        source = playingVideoSource(nowUS());
         if (source) {
             VRLOG("showing video stream %d (%dx%d)", source->stream, source->width, source->height);
             vr->sourceStream = source->stream;
@@ -1033,6 +1047,12 @@ void PS5Renderer::vrRenderEyes(unsigned buffer, const void* framePointer)
     glUniform2f(s_uPx, 1.0f / vr->eye, 1.0f / vr->eye);
     glUniform1f(s_uFisheyeHalf, vr->fisheyeHalf);
     float aspect = source && source->width > 0 ? static_cast<float>(source->height) / source->width : 9.0f / 16;
+    // 3D on a flat screen: one eye's shape. Full-size halves (32:9, 8:9
+    // frames) are halved; squeezed ones (16:9 frames) keep the frame's.
+    if (vr->projection == VRFlatSBS && aspect < 0.4f)
+        aspect *= 2;
+    else if (vr->projection == VRFlatTB && aspect > 0.8f)
+        aspect *= 0.5f;
     glUniform2f(s_uFlatHalf, kFlatHalfWidth, kFlatHalfWidth * aspect);
     if (vr->hintTexture && vr->hintUntilUS && nowUS() < vr->hintUntilUS) {
         // Text about 2.5 degrees tall (the panel's 40 px lines), at most 60
@@ -1479,16 +1499,14 @@ void PS5Renderer::serviceThumbnails(int64_t now)
     }
     if (!t.active)
         return;
-    // The stream the headset shows, else the newest (the playing video).
+    // The stream the headset shows, else the playing video.
     const VideoSource* source = nullptr;
     for (unsigned i = 0; i < m_videoSourceCount; i++) {
         if (m_vr && m_videoSources[i].stream == m_vr->sourceStream)
             source = &m_videoSources[i];
     }
-    for (unsigned i = 0; !source && i < m_videoSourceCount; i++) {
-        if (!source || m_videoSources[i].lastFrameUS > source->lastFrameUS)
-            source = &m_videoSources[i];
-    }
+    if (!source)
+        source = playingVideoSource(now);
     if (source && now >= t.nextUS && (!t.taken || source->lastFrameUS != t.lastFrameUS)) {
         constexpr size_t bytes = kThumbnailSize * kThumbnailSize;
         t.luma.resize((t.taken + 1) * bytes);

@@ -125,7 +125,7 @@ public:
     // ---- View in VR (main thread) ----
     // Projections, as WPEDisplayPS5.h's WPE_DISPLAY_PS5_VR_* values.
     enum VRProjection : int {
-        VRFlat = 0, VR360, VR360SBS, VR360TB, VR180, VR180SBS, VR180TB, VRFisheyeSBS, VRProjectionCount
+        VRFlat = 0, VR360, VR360SBS, VR360TB, VR180, VR180SBS, VR180TB, VRFisheyeSBS, VRFlatSBS, VRFlatTB, VRProjectionCount
     };
     // Asks the render thread to take the playing video into the headset.
     // done(ok, message, userData) runs on the main thread once the headset
@@ -209,6 +209,8 @@ private:
     void vrDrawTV(int64_t now);
     void vrCapture(unsigned buffer, char* path);
     void vrUpdateText(int64_t now);
+    struct VideoSource;
+    const VideoSource* playingVideoSource(int64_t now) const;
     void serviceThumbnails(int64_t now);
     bool takeThumbnail(unsigned texture, uint8_t* out);
 

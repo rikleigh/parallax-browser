@@ -265,17 +265,20 @@ static double fieldNumber(const char* reply, const char* key, double fallback)
 static const char* const kProjectionLabels[] = {
     "Flat screen", "360\xC2\xB0 mono", "360\xC2\xB0 3D side by side", "360\xC2\xB0 3D top/bottom",
     "180\xC2\xB0 mono", "180\xC2\xB0 3D side by side", "180\xC2\xB0 3D top/bottom", "Fisheye 3D side by side",
+    "Flat 3D side by side", "Flat 3D top/bottom",
 };
 
 G_STATIC_ASSERT(VRLAYOUT_FLAT == WPE_DISPLAY_PS5_VR_FLAT && VRLAYOUT_360 == WPE_DISPLAY_PS5_VR_360
     && VRLAYOUT_360_SBS == WPE_DISPLAY_PS5_VR_360_SBS && VRLAYOUT_360_TB == WPE_DISPLAY_PS5_VR_360_TB
     && VRLAYOUT_180 == WPE_DISPLAY_PS5_VR_180 && VRLAYOUT_180_SBS == WPE_DISPLAY_PS5_VR_180_SBS
-    && VRLAYOUT_180_TB == WPE_DISPLAY_PS5_VR_180_TB && VRLAYOUT_FISHEYE_SBS == WPE_DISPLAY_PS5_VR_FISHEYE_SBS);
+    && VRLAYOUT_180_TB == WPE_DISPLAY_PS5_VR_180_TB && VRLAYOUT_FISHEYE_SBS == WPE_DISPLAY_PS5_VR_FISHEYE_SBS
+    && VRLAYOUT_FLAT_SBS == WPE_DISPLAY_PS5_VR_FLAT_SBS && VRLAYOUT_FLAT_TB == WPE_DISPLAY_PS5_VR_FLAT_TB);
 
 /* Triangle's order: the common VR formats first. */
 static const int kCycle[] = {
     WPE_DISPLAY_PS5_VR_FLAT, WPE_DISPLAY_PS5_VR_180_SBS, WPE_DISPLAY_PS5_VR_180_TB, WPE_DISPLAY_PS5_VR_180,
     WPE_DISPLAY_PS5_VR_360, WPE_DISPLAY_PS5_VR_360_TB, WPE_DISPLAY_PS5_VR_360_SBS, WPE_DISPLAY_PS5_VR_FISHEYE_SBS,
+    WPE_DISPLAY_PS5_VR_FLAT_SBS, WPE_DISPLAY_PS5_VR_FLAT_TB,
 };
 
 static char* projectionLabel(int projection, double fisheye)
@@ -473,8 +476,13 @@ static int guessProjection(const PageHints* hints, const VRLayoutStats* stats, i
     }
     if (hints->layout == LAYOUT_SBS || hints->layout == LAYOUT_TB) {
         /* A stereo word without an angle: the eyes' shape tells (2:1 eyes
-         * are 360, square ones 180). */
+         * are 360, square ones 180, 16:9 ones a flat 3D video). */
         double eye = width > 0 && height > 0 ? (double)width / height * (hints->layout == LAYOUT_SBS ? 0.5 : 2) : 1;
+        if (nearRatio(eye, 16.0 / 9)) {
+            snprintf(why, whySize, "%s, 16:9 eyes", hints->words);
+            snprintf(shown, shownSize, "From the page");
+            return hints->layout == LAYOUT_SBS ? WPE_DISPLAY_PS5_VR_FLAT_SBS : WPE_DISPLAY_PS5_VR_FLAT_TB;
+        }
         gboolean is360 = nearRatio(eye, 2);
         snprintf(why, whySize, "%s, %s eyes", hints->words, is360 ? "2:1" : "square");
         snprintf(shown, shownSize, "From the page");

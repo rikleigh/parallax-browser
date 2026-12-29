@@ -393,6 +393,8 @@ typedef enum {
     WPE_DISPLAY_PS5_VR_180_SBS,
     WPE_DISPLAY_PS5_VR_180_TB,
     WPE_DISPLAY_PS5_VR_FISHEYE_SBS,  /* equidistant fisheye per eye (MKX200 etc.) */
+    WPE_DISPLAY_PS5_VR_FLAT_SBS,     /* a big virtual 3D screen, left eye left half */
+    WPE_DISPLAY_PS5_VR_FLAT_TB,      /* the same, left eye top half */
     WPE_DISPLAY_PS5_VR_N_PROJECTIONS
 } WPEDisplayPS5VRProjection;
 

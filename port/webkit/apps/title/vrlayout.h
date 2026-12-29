@@ -29,6 +29,8 @@ enum {
     VRLAYOUT_180_SBS,
     VRLAYOUT_180_TB,
     VRLAYOUT_FISHEYE_SBS,
+    VRLAYOUT_FLAT_SBS,
+    VRLAYOUT_FLAT_TB,
 };
 
 typedef struct {

@@ -190,9 +190,16 @@ void vrlayout_aspect_key(int width, int height, char* out, unsigned outSize)
 
 /* Which way a frame of this shape would be split for stereo: 2:1 and 4:1
  * side by side (square or 2:1 eyes: 180 or fisheye, 360), 1:1 and 1:2 top
- * and bottom (2:1 or square eyes: 360, 180); other shapes are flat video. */
+ * and bottom (2:1 or square eyes: 360, 180); 32:9 and 8:9 the same ways
+ * (16:9 eyes: a flat 3D video); other shapes are flat video. */
+#define FLAT_SBS_ASPECT (32.0 / 9)
+#define FLAT_TB_ASPECT (8.0 / 9)
 static int splitFor(double aspect)
 {
+    if (near(aspect, FLAT_SBS_ASPECT))
+        return 1;
+    if (near(aspect, FLAT_TB_ASPECT))
+        return 2;
     return near(aspect, 2) || near(aspect, 4) ? 1 : near(aspect, 1) || near(aspect, 0.5) ? 2 : 0;
 }
 
@@ -226,7 +233,10 @@ void vrlayout_classify(const VRLayoutStats* stats, int width, int height, VRLayo
                 snprintf(guess->why, sizeof guess->why, "%s frame, fisheye circles, halves match %.2f", shape, score);
                 return;
             }
-            guess->projection = split == 1 ? (near(aspect, 2) ? VRLAYOUT_180_SBS : VRLAYOUT_360_SBS)
+            if (near(aspect, FLAT_SBS_ASPECT) || near(aspect, FLAT_TB_ASPECT))
+                guess->projection = split == 1 ? VRLAYOUT_FLAT_SBS : VRLAYOUT_FLAT_TB;
+            else
+                guess->projection = split == 1 ? (near(aspect, 2) ? VRLAYOUT_180_SBS : VRLAYOUT_360_SBS)
                                            : (near(aspect, 1) ? VRLAYOUT_360_TB : VRLAYOUT_180_TB);
             snprintf(guess->why, sizeof guess->why, "%s frame, %s match %.2f", shape, halves, score);
             return;
@@ -261,6 +271,10 @@ void vrlayout_classify(const VRLayoutStats* stats, int width, int height, VRLayo
         guess->projection = VRLAYOUT_360_TB;
     else if (near(aspect, 0.5) && height >= 1440)
         guess->projection = VRLAYOUT_180_TB;
+    else if (near(aspect, FLAT_SBS_ASPECT))
+        guess->projection = VRLAYOUT_FLAT_SBS;
+    else if (near(aspect, FLAT_TB_ASPECT))
+        guess->projection = VRLAYOUT_FLAT_TB;
     else
         guess->projection = VRLAYOUT_FLAT;
     snprintf(guess->why, sizeof guess->why, "%s frame%s%s", shape, note,

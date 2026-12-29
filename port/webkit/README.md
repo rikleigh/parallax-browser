@@ -3231,7 +3231,7 @@ whole pad belongs to it:
 | X | play / pause (the page's video element, or YouTube's player API) |
 | D-pad left / right | skip -30 s / +30 s; held, on and on (every 0.15 s, every 0.07 s after 1.5 s) |
 | right stick left / right | scrub: the target moves at up to a twelfth of the video a second (at least 1 min/s) |
-| Triangle | next projection: flat, 180 SBS, 180 TB, 180 mono, 360 mono, 360 TB, 360 SBS, fisheye SBS |
+| Triangle | next projection: flat, 180 SBS, 180 TB, 180 mono, 360 mono, 360 TB, 360 SBS, fisheye SBS, flat 3D SBS, flat 3D TB |
 | Square | recentre (the video's front goes where you look; yaw only) |
 | O | cancels a seek being chosen (else as below) |
 | O, Options or R3 | back to the TV, playback continues (also while the headset is coming up) |
