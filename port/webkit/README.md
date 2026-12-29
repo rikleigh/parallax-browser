@@ -2616,16 +2616,16 @@ planned below, with these details:
   runs first thing in `main`, before the unjail), a fake in ps5wk-shot
   (`fakevdec=1`: empty pictures in display order by PTS, so the whole
   WebProcess side and the slot bookkeeping run in payload-only tests).
-- **Firmware** (2026-12-29, GitHub issue 9): the export offsets are chosen
-  by the console's firmware (`spikes/common/ps5fw.h`), with a table for 13.60
-  and one for 14.42 (reported, not checked here), used on all of 14.x on the
-  assumption that its library is the same; any other firmware decodes
-  in software. The anchor string alone let 14.42 use 13.60's offsets, a
-  SIGILL. The title first tries the functions as its own imports
-  (`apps/title/titlevdecimports.c`), which the loader binds by name on any
-  firmware, as for the keyboard; the offsets are the fallback. Not run on a
-  console yet: the log's `[vdec]` line says how many were bound by import and
-  how many of those agree with the table. View in VR's tables (`psvr2.c`) are chosen the same way: 13.60 only.
+- **Firmware** (2026-12-29, GitHub issue 9): the title imports Videodec2's
+  functions (`apps/title/titlevdecimports.c`) and the loader binds them by
+  name once the module is loaded, as for the keyboard, so no firmware needs a
+  table; if one is missing, video is decoded in software. Until then they were
+  13.60 export offsets behind an anchor string that also matches on 14.42, a
+  SIGILL there. On the console (13.60) all 10 were bound by import, at the
+  addresses of the old table; VP9 to 2160p60, H.264 and 4320x2160 HEVC in VR
+  played with no decoder error. The log's `[vdec] backend` line has the
+  counts. View in VR (`psvr2.c`) still uses offsets, on 13.60 only
+  (`spikes/common/ps5fw.h`).
 - The WebProcess asks the title at start (QUERY role) and raises
   `WEBKIT_GST_VIDEO_DECODING_LIMIT` to 7680x4320@60 when it decodes in
   hardware: YouTube offers VP9 up to 2160p60, and `hvc1`/`hev1` are

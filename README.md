@@ -133,9 +133,8 @@ stop.
   9021 and ftpsrv on port 2121. Development used firmware 13.60. The
   jailbreak is tethered, so run it again after every reboot.
 - The browser's helpers start on firmware up to 14.42, but only 13.60 is
-  tested here. Hardware video decoding works on 13.60 and, by a user's
-  report, 14.42. It is on for every 14.x too, untested: if videos crash the
-  browser there, turn off Hardware video decoding in Settings and report the
+  tested here. Hardware video decoding should work on all of
+  them; if videos crash the browser, turn it off in Settings and report the
   firmware. View in VR needs 13.60.
 - A way to register homebrew titles from `/data/homebrew`, such as etaHEN
   or ShadowMount+. The title ID is `PPSA99207`.

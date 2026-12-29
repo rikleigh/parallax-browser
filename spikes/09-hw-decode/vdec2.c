@@ -136,23 +136,12 @@ void *vdec2_import(const char *name) __attribute__((weak));
 typedef struct { const char *name; uint32_t offset; } export_sig_t;
 typedef struct { uint32_t va; const char *text; } export_anchor_t;
 #include "exports/videodec2_exports_1360.h"
-#include "exports/videodec2_exports_1442.h"
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 
-/* Chosen by firmware (ps5fw.h); any other gets none, and the browser decodes
- * in software. All of 14.x uses the table reported for 14.42, an assumption:
- * a SIGILL in the decoder on another 14.x means it needs its own row (first,
- * as the first match is used). */
-static const struct {
-    unsigned fw_min, fw_max;
-    const export_sig_t *sigs;
-    size_t n;
-    const export_anchor_t *anchor;
-} kTables[] = {
-    {0x1360, 0x1360, klibSceVideodec2Exports, COUNT(klibSceVideodec2Exports), &klibSceVideodec2Anchor},
-    {0x1400, 0x1499, klibSceVideodec2Exports_1442, COUNT(klibSceVideodec2Exports_1442),
-     &klibSceVideodec2Anchor_1442},
-};
+/* For the spikes, which have no imports: 13.60 only (ps5fw.h). The browser
+ * never uses offsets: a function its imports don't give is missing, and it
+ * decodes in software. */
+#define TABLE_FIRMWARE 0x1360
 
 typedef struct {
     uint64_t size;
@@ -208,16 +197,13 @@ int vdec2_load(void)
     }
     int by_import = 0, agree = 0, by_name = 0, by_offset = 0, missing = 0;
     const unsigned fw = ps5fw_version();
-    size_t t = 0;
-    while (t < COUNT(kTables) && (fw < kTables[t].fw_min || fw > kTables[t].fw_max))
-        t++;
-    const int have_table = t < COUNT(kTables);
-    const uintptr_t base = h >= 0 && have_table ? module_base_if_anchor(h, kTables[t].anchor) : 0;
+    const int have_table = fw == TABLE_FIRMWARE;
+    const uintptr_t base = h >= 0 && have_table ? module_base_if_anchor(h, &klibSceVideodec2Anchor) : 0;
     for (size_t i = 0; i < COUNT(kSlots); i++) {
         void *offset = NULL;
-        for (size_t j = 0; base && j < kTables[t].n; j++)
-            if (!strcmp(kTables[t].sigs[j].name, kSlots[i].name))
-                offset = (void *)(base + kTables[t].sigs[j].offset);
+        for (size_t j = 0; base && j < COUNT(klibSceVideodec2Exports); j++)
+            if (!strcmp(klibSceVideodec2Exports[j].name, kSlots[i].name))
+                offset = (void *)(base + klibSceVideodec2Exports[j].offset);
         *kSlots[i].slot = vdec2_import ? vdec2_import(kSlots[i].name) : NULL;
         if (*kSlots[i].slot) {
             by_import++;
@@ -228,8 +214,8 @@ int vdec2_load(void)
             by_name++;
             continue;
         }
-        *kSlots[i].slot = offset;
-        if (offset)
+        *kSlots[i].slot = vdec2_import ? NULL : offset;
+        if (*kSlots[i].slot)
             by_offset++;
         else
             missing++;
